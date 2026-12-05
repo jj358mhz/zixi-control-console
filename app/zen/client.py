@@ -7,6 +7,7 @@ with a 4xx/5xx status. Callers get the unwrapped result or a ZenAPIError.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,6 +24,8 @@ from app.zen.catalog import (
 # paging can't loop us forever.
 PAGE_SIZE = 200
 MAX_PAGES = 50
+
+log = logging.getLogger(__name__)
 
 
 class ZenAPIError(RuntimeError):
@@ -138,6 +141,11 @@ class ZenClient:
             result = self.get(path, page=page, pageSize=PAGE_SIZE)
             if not isinstance(result, dict):
                 raise ZenAPIError(f"Expected grouped lists from {path}")
+            unknown = sorted(k for k in result if k not in keys)
+            if unknown and page == 1:
+                # A type ZEN Master added after this console was written: its
+                # objects are skipped, so say so rather than drop them silently.
+                log.warning("%s: skipping unknown groups %s", path, ", ".join(unknown))
             full_page = False
             got_new = False
             for key, rows in result.items():

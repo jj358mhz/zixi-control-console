@@ -101,3 +101,12 @@ def test_assign_targets_maps_body_keys():
 def test_assign_rejects_unassignable_type():
     with pytest.raises(ZenAPIError):
         make(FakeZen()).assign_targets(9, {"http": [1]})
+
+
+def test_unknown_groups_are_logged(caplog):
+    zen = FakeZen()
+    zen.targets = {"srt": [{"id": 1, "name": "a"}], "hologram": [{"id": 2, "name": "b"}]}
+    with caplog.at_level("WARNING", logger="app.zen.client"):
+        groups = make(zen).list_targets()
+    assert list(groups) == ["srt"]
+    assert "skipping unknown groups hologram" in caplog.text
