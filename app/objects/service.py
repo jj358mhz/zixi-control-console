@@ -12,6 +12,7 @@ from sqlalchemy.orm import Query
 
 from app.models import AuditEvent, User, ZenAccount, ZenObject, db
 from app.timefmt import parse_iso, zen_timestamp
+from app.zen import scte35
 from app.zen.catalog import ASSIGNABLE_TARGET_SUBTYPES, CHANNEL, SOURCE, TARGET
 from app.zen.client import ZenAPIError
 from app.zen.sync import apply_row, client_for
@@ -328,3 +329,96 @@ def assign_targets_to_channel(
         f"Assigned {len(targets)} target(s) to {channel.name}.",
         status_code=resp.status_code,
     )
+
+
+# ---- SCTE-35 ------------------------------------------------------------------
+
+
+@dataclass
+class Scte35Outcome(Outcome):
+    message_b64: str = ""
+    summary: str = ""
+
+
+def scte35_from_form(form) -> tuple[bytes, scte35.Summary]:
+    """The message a SCTE-35 form asks for, built or decoded, then checked.
+
+    Raises scte35.Scte35Error with a message for the user.
+    """
+    mode = form.get("mode", "cue_out")
+    if mode == "raw":
+        data = scte35.decode_text(form.get("raw", ""))
+    elif mode in ("cue_out", "cue_in"):
+        try:
+            event_id = int(form.get("event_id", ""))
+        except ValueError:
+            raise scte35.Scte35Error("Splice event ID must be a whole number.") from None
+        duration = None
+        if mode == "cue_out" and form.get("duration", "").strip():
+            try:
+                duration = float(form["duration"])
+            except ValueError:
+                raise scte35.Scte35Error("Break duration must be a number of seconds.") from None
+        data = scte35.splice_insert(
+            event_id,
+            out_of_network=mode == "cue_out",
+            duration_seconds=duration,
+            auto_return=form.get("auto_return") == "1",
+        )
+    else:
+        raise scte35.Scte35Error("Pick Cue-out, Cue-in or Paste a message.")
+    return data, scte35.check(data)
+
+
+def send_scte35(
+    user: User, obj: ZenObject, data: bytes, summary: scte35.Summary, *, dry_run: bool
+) -> Scte35Outcome:
+    """POST one SCTE-35 message into a source's stream. Commits."""
+    if obj.kind != SOURCE:
+        return Scte35Outcome(False, "scte35", "SCTE-35 goes into sources only.")
+    if not can_access(user, obj.account):
+        raise AccessDenied
+    b64 = scte35.to_base64(data)
+    what = summary.describe()
+    audit_name = f"scte35 {what}"[:50]
+
+    if dry_run:
+        _audit(user, obj, audit_name, None, b64, True)
+        db.session.commit()
+        return Scte35Outcome(
+            True,
+            "scte35",
+            f"Dry run: would have sent {what}.",
+            dry_run=True,
+            message_b64=b64,
+            summary=what,
+        )
+    try:
+        resp = client_for(obj.account).insert_scte35(obj.zen_id, b64)
+    except ZenAPIError as e:
+        _audit(user, obj, audit_name, e.status_code, e.body or str(e), False)
+        db.session.commit()
+        current_app.logger.warning("SCTE-35 into %s failed: %s", obj, e)
+        return Scte35Outcome(
+            False, "scte35", str(e), status_code=e.status_code, message_b64=b64, summary=what
+        )
+    _audit(user, obj, audit_name, resp.status_code, f"{b64}\n{resp.text}", False)
+    db.session.commit()
+    return Scte35Outcome(
+        True,
+        "scte35",
+        f"Sent {what}.",
+        status_code=resp.status_code,
+        message_b64=b64,
+        summary=what,
+    )
+
+
+def scte35_log(obj: ZenObject, hours: int = 6) -> list[dict[str, Any]]:
+    """Messages ZEN Master logged on a source, newest first. Raises ZenAPIError."""
+    end = datetime.now(UTC)
+    rows = client_for(obj.account).scte35_log(obj.zen_id, end - timedelta(hours=hours), end)
+    for row in rows:
+        row["logged_at"] = parse_iso(row.get("created_at"))
+    rows.sort(key=lambda r: r["logged_at"] or datetime.min.replace(tzinfo=UTC), reverse=True)
+    return rows

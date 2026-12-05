@@ -76,6 +76,72 @@
 </section>
 {% endif %}
 
+{% if obj.kind == 'source' %}
+<section class="scte" id="scte35">
+    <div class="stats__head">
+        <h2>SCTE-35</h2>
+        <span class="muted scte__hint">Goes straight into the live stream.</span>
+    </div>
+    {% if obj.scte35_insertion is false %}
+    <div class="callout callout--warn">SCTE-35 insertion is off for this source in ZEN Master, so ZEN Master will probably refuse
+        the message. Turn on <em>Support SCTE-35 injection</em> on the source first.</div>
+    {% endif %}
+    <div class="scte__grid">
+        <form class="card scte-form"
+              hx-post="{{ url_for('objects.scte35_send', object_id=obj.id) }}"
+              hx-target="#scte35-result"
+              hx-include="#global-dry-run-value"
+              data-action="scte35"
+              data-confirm="Insert this SCTE-35 message into the live stream of “{{ obj.name }}”?">
+            <div class="seg scte-form__modes" role="radiogroup" aria-label="Message">
+                <label class="seg__btn"><input type="radio" name="mode" value="cue_out" checked> Cue-out</label>
+                <label class="seg__btn"><input type="radio" name="mode" value="cue_in"> Cue-in</label>
+                <label class="seg__btn"><input type="radio" name="mode" value="raw"> Paste</label>
+            </div>
+            <div class="scte-form__fields scte-built">
+                <label class="scte-field">
+                    <span>Splice event ID</span>
+                    <input type="number" name="event_id" min="0" max="4294967295" value="{{ scte35_event_id }}" required>
+                </label>
+                <label class="scte-field scte-out-only">
+                    <span>Break duration <span class="muted">(seconds, optional)</span></span>
+                    <input type="number" name="duration" min="0.1" max="86400" step="0.1" value="30">
+                </label>
+                <label class="checkbox-row scte-out-only">
+                    <input type="checkbox" name="auto_return" value="1" checked> Auto-return at the end of the break
+                </label>
+                <p class="muted scte-form__note">An immediate splice_insert for the whole program.
+                    Use the same event ID on the Cue-in that ends a break.</p>
+            </div>
+            <div class="scte-form__fields scte-raw-only">
+                <label class="scte-field">
+                    <span>SCTE-35 message <span class="muted">(Base64 or hex)</span></span>
+                    <textarea name="raw" rows="3" spellcheck="false" placeholder="/DAgAAAAAAAAAP/wDwUAAATSf//+ACky4AABAAAAAE3XJ6Q="></textarea>
+                </label>
+                <p class="muted scte-form__note">Checked before sending: table ID, length and CRC-32 must be valid.</p>
+            </div>
+            <div class="scte-form__actions">
+                <button type="submit" class="button button--primary">Send</button>
+            </div>
+            <div id="scte35-result" aria-live="polite"></div>
+        </form>
+        <div class="card scte-logcard">
+            <div class="scte-logcard__head">
+                <h3>Logged in the last 6 hours</h3>
+                <button type="button" class="button button--action"
+                        hx-get="{{ url_for('objects.scte35_log_view', object_id=obj.id) }}"
+                        hx-target="#scte35-log" title="Reload the log">↻</button>
+            </div>
+            <div id="scte35-log"
+                 hx-get="{{ url_for('objects.scte35_log_view', object_id=obj.id) }}"
+                 hx-trigger="load, scte35-sent from:body delay:2s, every 60s">
+                <p class="muted">Loading…</p>
+            </div>
+        </div>
+    </div>
+</section>
+{% endif %}
+
 {% for title, items in related %}
 <section class="detail-related">
     <h2>{{ title }} <span class="muted">({{ items|length }})</span></h2>

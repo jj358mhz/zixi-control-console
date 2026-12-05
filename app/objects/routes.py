@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import secrets
 import time
 from itertools import groupby
 
@@ -34,6 +35,9 @@ from app.objects.service import (
     perform_action,
     refresh_object,
     related_index,
+    scte35_from_form,
+    scte35_log,
+    send_scte35,
     sources_of,
     targets_of,
     visible_accounts,
@@ -41,6 +45,7 @@ from app.objects.service import (
 from app.zen import stats as zen_stats
 from app.zen.catalog import CHANNEL, KIND_LABELS, SOURCE, STATUSES, TARGET
 from app.zen.client import ZenAPIError
+from app.zen.scte35 import Scte35Error
 from app.zen.sync import client_for, sync_account, sync_if_stale
 
 bp = Blueprint("objects", __name__)
@@ -189,6 +194,7 @@ def detail(object_id: int):
         related=related,
         actions=ACTIONS,
         has_stats=zen_stats.has_stats(obj.kind, obj.subtype),
+        scte35_event_id=secrets.randbelow(2**31 - 1) + 1,
         stats_ranges=zen_stats.RANGES,
         default_range=zen_stats.DEFAULT_RANGE,
         **_context_for(shown),
@@ -309,6 +315,45 @@ def stats(object_id: int):
     }
     _STATS_CACHE[(obj.id, range_key)] = (payload, time.monotonic())
     return jsonify(payload)
+
+
+@bp.route("/objects/<int:object_id>/scte35", methods=["POST"])
+@login_required
+def scte35_send(object_id: int):
+    """Build or check a SCTE-35 message and insert it into the source."""
+    obj = _get_object(object_id)
+    if obj.kind != SOURCE:
+        abort(404)
+    try:
+        data, summary = scte35_from_form(request.form)
+    except Scte35Error as e:
+        return render_template(
+            "objects/_scte35_result.html", outcome=Outcome(False, "scte35", str(e))
+        )
+    try:
+        outcome = send_scte35(
+            current_user, obj, data, summary, dry_run=request.form.get("dry_run") == "1"
+        )
+    except AccessDenied:
+        abort(403)
+    resp = Response(render_template("objects/_scte35_result.html", outcome=outcome))
+    if outcome.ok and not outcome.dry_run:
+        resp.headers["HX-Trigger"] = "scte35-sent"
+    return resp
+
+
+@bp.route("/objects/<int:object_id>/scte35/log")
+@login_required
+def scte35_log_view(object_id: int):
+    """The source's SCTE-35 log for the last 6 hours (ZEN Master's limit)."""
+    obj = _get_object(object_id)
+    if obj.kind != SOURCE:
+        abort(404)
+    try:
+        rows, error = scte35_log(obj)[:50], None
+    except ZenAPIError as e:
+        rows, error = [], str(e)
+    return render_template("objects/_scte35_log.html", rows=rows, error=error)
 
 
 @bp.route("/targets/assign", methods=["POST"])

@@ -202,6 +202,21 @@ class ZenClient:
             **{"from": zen_timestamp(start), "to": zen_timestamp(end)},
         )
 
+    def insert_scte35(self, zen_id: int, message_b64: str) -> ZenResponse:
+        """POST /sources/{id}/scte35 with one Base64 SCTE-35 message."""
+        return self.request("POST", f"/sources/{zen_id}/scte35", json={"scte35": message_b64})
+
+    def scte35_log(self, zen_id: int, start: datetime, end: datetime) -> list[dict[str, Any]]:
+        """GET /scte35: messages logged on a source (the window may be 6 h at most)."""
+        result = self.get(
+            "/scte35",
+            source_id=zen_id,
+            **{"from": zen_timestamp(start), "to": zen_timestamp(end)},
+        )
+        if not isinstance(result, list):
+            raise ZenAPIError("Expected a list from /scte35")
+        return [r for r in result if isinstance(r, dict)]
+
     def source_preview(self, zen_id: int) -> tuple[bytes, str]:
         """The source's preview thumbnail as (bytes, content type)."""
         url = f"{self.api_base}/sources/{zen_id}/preview.jpg"

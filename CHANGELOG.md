@@ -6,6 +6,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-12-05
+
+### 🚀 Added
+- **SCTE-35 insertion** on source detail pages, through
+  `POST /sources/{id}/scte35`. Send a **Cue-out** (with an optional break
+  duration and auto-return) or a **Cue-in**, built as an immediate
+  whole-program splice_insert, or **Paste** a message made elsewhere as
+  Base64 or hex. Every message is checked before sending (table ID 0xFC,
+  section length, CRC-32), asks for confirmation, honours dry-run, and is
+  recorded in the audit log with the Base64 that was sent.
+  ([#6](https://github.com/jj358mhz/zixi-control-console/issues/6))
+- **SCTE-35 log**: the messages ZEN Master logged on the source in the last
+  6 hours (`GET /scte35`), refreshed every minute and right after a send.
+- A warning on sources whose *Support SCTE-35 injection* setting is off,
+  since ZEN Master refuses messages for them.
+
+### 🐛 Fixed
+- Static CSS and JS URLs now carry `?v=<version>`, so browsers pick up new
+  styles and scripts right after a deploy without a hard refresh.
+
+### 💄 Changed
+- A database migration adds `zen_objects.scte35_insertion`; it runs on start.
+
 ## [0.0.4] - 2026-12-05
 
 ### 🚀 Added
@@ -70,7 +93,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deploy to the Utility Pi** on push to `main` and on version tags.
 
 
-[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.4...HEAD
+[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.5...HEAD
+[0.0.5]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.3...v0.0.4
 [0.0.3]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.2...v0.0.3
 [0.0.2]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.1...v0.0.2

@@ -78,3 +78,11 @@ def test_history_and_audit(admin_client, account):
     html = admin_client.get("/admin/audit").get_data(as_text=True)
     assert "cam-1" in html and "test@example.com" in html
     assert admin_client.get("/admin/audit?tab=admin").status_code == 200
+
+
+def test_static_urls_carry_the_version(admin_client, account):
+    from app import APP_VERSION
+
+    html = admin_client.get("/sources").get_data(as_text=True)
+    assert f"css/app.css?v={APP_VERSION}" in html
+    assert f"js/objects.js?v={APP_VERSION}" in html

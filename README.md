@@ -46,6 +46,12 @@ HTMX, SQLite, no build step.
   last 1 hour, 6 hours, 24 hours or 7 days, with a hover readout and a table
   view. Sources add round-trip time, jitter, unrecovered packets and CC errors.
   Charts refresh every minute.
+- 📡 **SCTE-35**: source detail pages send a **Cue-out** (with an optional
+  break duration and auto-return) or **Cue-in** as an immediate
+  splice_insert, or a message you paste as Base64 or hex. Every message is
+  checked (table ID, length, CRC-32) and confirmed before it goes into the
+  live stream, honours dry-run, and is audited. The page also lists the
+  SCTE-35 messages ZEN Master logged on the source in the last 6 hours.
 - 🧪 **Dry-run mode**: a toggle that skips the API call but still writes an
   audit event.
 - 📜 **Two audit trails**: *Actions* records every enable, disable, mute and
@@ -93,6 +99,8 @@ gate (`slicer-tools` group), at **[zixi.telcomjj.com](https://zixi.telcomjj.com)
 | `PUT /targets/assignToChannel`                 | Assign to channel               |
 | `GET /sources/{id}/preview.jpg`                | Thumbnails (cached 10 s)        |
 | `GET /sources/{id}/stats`, `GET /targets/{type}/{id}/stats` | Statistics charts (cached 30 s) |
+| `POST /sources/{id}/scte35`                    | Insert a SCTE-35 message        |
+| `GET /scte35?source_id=`                       | SCTE-35 log, last 6 hours       |
 
 `GET /channels` and `GET /targets` return lists grouped by key (`delivery`,
 `publishing_target`, ...) that differ from the per-type paths (`passthrough`,
@@ -216,5 +224,4 @@ Release notes use the CHANGELOG section's headings (🚀 Added, 💄 Changed, �
 ## 🛣️ Next up
 
 - Create / edit sources and targets from the spec's per-type create endpoints
-- SCTE-35 insertion on sources (`POST /sources/{id}/scte35`)
 - Live events, clusters and broadcasters

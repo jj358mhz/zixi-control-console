@@ -145,6 +145,8 @@ class ZenObject(Base):
     # When a timed mute ends (ZEN Master's muted_until). None while unmuted or
     # muted indefinitely.
     muted_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # A source's enable_scte35_insertion; None when ZEN Master doesn't say.
+    scte35_insertion: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     # activeStates as [{type, code, short_message, message}].
     alerts_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Links to other objects, e.g. {"channel": {"subtypes": [...], "id": 12}}
