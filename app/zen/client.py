@@ -130,39 +130,31 @@ class ZenClient:
                 break
         return rows
 
-    def _paged_groups(self, path: str, keys: dict[str, str]) -> dict[str, list[dict[str, Any]]]:
-        """GET a grouped list ({"srt": [...], "rist": [...]}) page by page.
+    def _grouped(self, path: str, keys: dict[str, str]) -> dict[str, list[dict[str, Any]]]:
+        """GET a grouped list ({"srt": [...], "rist": [...]}) in one call.
 
-        Returns rows by path subtype. Keys the console doesn't know are dropped.
+        Sent without page/pageSize: the real ZEN Master returns every group
+        empty when either is present, although the spec lists both (seen on
+        GET /channels and GET /targets, 2026-12-05). Returns rows by list key;
+        keys the console doesn't know are logged and dropped.
         """
+        result = self.get(path)
+        if not isinstance(result, dict):
+            raise ZenAPIError(f"Expected grouped lists from {path}")
+        unknown = sorted(k for k in result if k not in keys)
+        if unknown:
+            # A type ZEN Master added after this console was written: its
+            # objects are skipped, so say so rather than drop them silently.
+            log.warning("%s: skipping unknown groups %s", path, ", ".join(unknown))
         groups: dict[str, list[dict[str, Any]]] = {}
-        seen: set[tuple[str, Any]] = set()
-        for page in range(1, MAX_PAGES + 1):
-            result = self.get(path, page=page, pageSize=PAGE_SIZE)
-            if not isinstance(result, dict):
-                raise ZenAPIError(f"Expected grouped lists from {path}")
-            unknown = sorted(k for k in result if k not in keys)
-            if unknown and page == 1:
-                # A type ZEN Master added after this console was written: its
-                # objects are skipped, so say so rather than drop them silently.
-                log.warning("%s: skipping unknown groups %s", path, ", ".join(unknown))
-            full_page = False
-            got_new = False
-            for key, rows in result.items():
-                if key not in keys or not isinstance(rows, list):
-                    continue
-                full_page = full_page or len(rows) >= PAGE_SIZE
-                for row in rows:
-                    if not isinstance(row, dict):
-                        continue
-                    marker = (key, row.get("id"))
-                    if marker in seen:
-                        continue
-                    seen.add(marker)
-                    got_new = True
+        for key, rows in result.items():
+            if key not in keys or not isinstance(rows, list):
+                continue
+            seen: set[Any] = set()
+            for row in rows:
+                if isinstance(row, dict) and row.get("id") not in seen:
+                    seen.add(row.get("id"))
                     groups.setdefault(key, []).append(row)
-            if not full_page or not got_new:
-                break
         return groups
 
     def list_sources(self) -> list[dict[str, Any]]:
@@ -170,11 +162,11 @@ class ZenClient:
 
     def list_channels(self) -> dict[str, list[dict[str, Any]]]:
         """Channels by list key (adaptive, delivery, failover, ...)."""
-        return self._paged_groups("/channels", CHANNEL_LIST_KEYS)
+        return self._grouped("/channels", CHANNEL_LIST_KEYS)
 
     def list_targets(self) -> dict[str, list[dict[str, Any]]]:
         """Targets by list key (srt, rist, publishing_target, ...)."""
-        return self._paged_groups("/targets", TARGET_LIST_KEYS)
+        return self._grouped("/targets", TARGET_LIST_KEYS)
 
     # ---- single objects ---------------------------------------------------
 

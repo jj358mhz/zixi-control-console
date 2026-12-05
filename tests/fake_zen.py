@@ -119,7 +119,9 @@ class FakeZen:
             return FakeResponse(200, {"success": True, "result": deepcopy(rows)})
         if method == "GET" and path in ("/channels", "/targets"):
             groups = self.channels if path == "/channels" else self.targets
-            out = {k: deepcopy(v[(page - 1) * size : page * size]) for k, v in groups.items()}
+            # Like the real ZEN Master: any paging parameter empties every group.
+            paged = "page" in params or "pageSize" in params
+            out = {k: [] if paged else deepcopy(v) for k, v in groups.items()}
             return FakeResponse(200, {"success": True, "result": out})
         if method == "PUT" and path == "/targets/assignToChannel":
             ch = json["passthrough_channel_id"]

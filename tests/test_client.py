@@ -110,3 +110,22 @@ def test_unknown_groups_are_logged(caplog):
         groups = make(zen).list_targets()
     assert list(groups) == ["srt"]
     assert "skipping unknown groups hologram" in caplog.text
+
+
+def test_grouped_lists_are_fetched_without_paging():
+    """The real API empties every group when page/pageSize are sent."""
+    zen = FakeZen()
+    zen.targets = {"srt": [{"id": 1, "name": "a"}, {"id": 2, "name": "b"}]}
+    zen.channels = {"delivery": [{"id": 5, "name": "c"}]}
+    client = make(zen)
+    assert [r["id"] for r in client.list_targets()["srt"]] == [1, 2]
+    assert [r["id"] for r in client.list_channels()["delivery"]] == [5]
+    assert [(m, p) for m, p, _ in zen.calls] == [("GET", "/targets"), ("GET", "/channels")]
+
+
+def test_fake_matches_real_paging_behaviour():
+    """Guards the fake itself: paged grouped requests come back empty."""
+    zen = FakeZen()
+    zen.targets = {"srt": [{"id": 1, "name": "a"}]}
+    result = make(zen).get("/targets", page=1, pageSize=200)
+    assert result == {"srt": []}
