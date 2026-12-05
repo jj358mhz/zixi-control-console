@@ -82,12 +82,19 @@ def _relations(kind: str, row: dict[str, Any]) -> dict[str, Any]:
             v = _int_or_none(row.get(key))
             if v is not None and v not in ids:
                 ids.append(v)
+        primary: int | None = None
         for entry in row.get("sources") or row.get("failoverSources") or []:
             if isinstance(entry, dict):
                 v = _int_or_none(entry.get("source_id") or entry.get("id"))
                 if v is not None and v not in ids:
                     ids.append(v)
+                if v is not None and primary is None and _truthy(entry.get("primary")):
+                    primary = v
         rel: dict[str, Any] = {"source_ids": ids}
+        # The source on air: the one flagged primary, else source_id, else the first.
+        primary = primary or _int_or_none(row.get("source_id")) or (ids[0] if ids else None)
+        if primary is not None:
+            rel["primary_source_id"] = primary
         summary = row.get("targetsSummary")
         if isinstance(summary, dict):
             rel["targets_summary"] = {

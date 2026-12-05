@@ -1,0 +1,2 @@
+{% import "router/_cells.html" as cells with context %}
+{% for d in dests %}{{ cells.oob(d, outcomes.get(d.id)) }}{% endfor %}

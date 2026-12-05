@@ -166,6 +166,14 @@ class FakeZen:
             if method == "PUT":
                 for k, v in json.items():
                     row[k] = int(v) if isinstance(v, bool) else v
+                if "sources" in json:
+                    # Like ZEN Master: the primary source becomes source_id.
+                    primary = next((e for e in json["sources"] if e.get("primary")), None)
+                    row["source_id"] = primary["source_id"] if primary else None
+                    row["sources"] = [
+                        {"source_id": e["source_id"], "primary": int(bool(e.get("primary")))}
+                        for e in json["sources"]
+                    ]
                 if "is_enabled" in json:
                     row["generalStatus"] = "good" if json["is_enabled"] else "disabled"
                 if "muted" in json:

@@ -6,6 +6,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.6] - 2026-12-06
+
+### 🚀 Added
+- **Router page**, laid out like an SDI X-Y router panel. Sources are the
+  inputs; pass-through channels are the destinations, each labelled by its
+  fixed outputs (the SRT target feeding a CSL slicer). Pick a source to arm a
+  preset, then **Take**: the console sets the channel's primary source with
+  `PUT /channels/passthrough/{id}` and never touches its targets. It then
+  checks ZEN Master's reply and says so if the channel didn't switch.
+  ([#13](https://github.com/jj358mhz/zixi-control-console/issues/13))
+- A take on an on-air destination asks first, naming the outputs that will
+  switch. The channel status shows as tally.
+- **Destination locks**, kept in the console: a locked destination can't
+  take, and only whoever locked it or an admin can unlock it. Locks and
+  unlocks show in the audit log as console actions.
+- Takes honour dry-run and are audited as `route <channel> ← <source>`. The
+  page refreshes every 30 seconds without dropping an armed preset.
+- Channel sync now records which source is primary, from the channel's
+  `sources` list.
+
+### 💄 Changed
+- Channels with several sources (a primary plus backups) show on the router
+  but can't be routed there, since a take would drop the backups.
+- The header and pages are wider (1240 px) so the navigation fits on one line
+  with the new Router link.
+- A database migration adds the `route_locks` table; it runs on start.
+
 ## [0.0.5] - 2026-12-05
 
 ### 🚀 Added
@@ -93,7 +120,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deploy to the Utility Pi** on push to `main` and on version tags.
 
 
-[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.5...HEAD
+[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.6...HEAD
+[0.0.6]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.3...v0.0.4
 [0.0.3]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.2...v0.0.3
