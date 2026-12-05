@@ -141,3 +141,116 @@ def test_poll_returns_cells_and_change_flag(admin_client, account):
     sig = section_sig(objects_query(admin, "source").all())
     html = admin_client.get(f"/objects/poll/source/{account.id}?sig={sig}").get_data(as_text=True)
     assert changed + " hidden>" in html
+
+
+# ---- timed mute -----------------------------------------------------------------
+
+
+def test_mute_for_a_duration_sends_muted_until(admin_client, account, zen):
+    from datetime import UTC, datetime, timedelta
+
+    t = obj("target", 100)
+    before = datetime.now(UTC)
+    resp = admin_client.post(f"/objects/{t.id}/action", data={"action": "mute", "minutes": "60"})
+    method, path, body = zen.calls[-1]
+    assert (method, path) == ("PUT", "/targets/srt/100")
+    assert body["muted"] is True
+    sent = datetime.fromisoformat(body["muted_until"].replace("Z", "+00:00"))
+    assert timedelta(minutes=59) < sent - before < timedelta(minutes=61)
+    assert body["muted_until"].endswith(".000Z")
+
+    db.session.refresh(t)
+    assert t.muted and abs(t.muted_until_utc - sent) < timedelta(seconds=1)
+    html = resp.get_data(as_text=True)
+    assert "Muted for 1 hour." in html
+    assert "data-local-time" in html
+    assert "in 59m" in html or "in 1h" in html
+    # Muted now, so the button offers Unmute and no timed-mute menu.
+    assert '"action": "unmute"' in html and "mute-menu" not in html
+    assert db.session.query(AuditEvent).one().action.startswith("mute until ")
+
+
+def test_mute_until_a_time(admin_client, account, zen):
+    from datetime import UTC, datetime, timedelta
+
+    c = obj("channel", 10)
+    end = (datetime.now(UTC) + timedelta(hours=3)).replace(microsecond=0)
+    resp = admin_client.post(
+        f"/objects/{c.id}/action",
+        data={"action": "mute", "until": end.isoformat().replace("+00:00", "Z")},
+    )
+    assert zen.calls[-1][2] == {
+        "muted": True,
+        "muted_until": end.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+    }
+    assert f"Muted until {end:%Y-%m-%d %H:%M} UTC." in resp.get_data(as_text=True)
+    db.session.refresh(c)
+    assert c.muted_until_utc == end
+
+
+def test_bad_mute_times_are_refused_without_a_call(admin_client, account, zen):
+    from datetime import UTC, datetime, timedelta
+
+    t = obj("target", 100)
+    before = len(zen.calls)
+    cases = {
+        "minutes=7": ({"minutes": "7"}, "Pick one of the listed mute times."),
+        "unreadable": ({"until": "tomorrow-ish"}, "read that date and time."),
+        "past": (
+            {"until": (datetime.now(UTC) - timedelta(hours=1)).isoformat()},
+            "Pick a time in the future.",
+        ),
+        "too far": (
+            {"until": (datetime.now(UTC) + timedelta(days=45)).isoformat()},
+            "30 days at most",
+        ),
+    }
+    for data, message in cases.values():
+        resp = admin_client.post(f"/objects/{t.id}/action", data={"action": "mute", **data})
+        assert message in resp.get_data(as_text=True)
+    assert len(zen.calls) == before
+    db.session.refresh(t)
+    assert not t.muted
+    assert db.session.query(AuditEvent).count() == 0
+
+
+def test_unmute_clears_the_end_time(admin_client, account, zen):
+    t = obj("target", 100)
+    admin_client.post(f"/objects/{t.id}/action", data={"action": "mute", "minutes": "15"})
+    db.session.refresh(t)
+    assert t.muted_until is not None
+    admin_client.post(f"/objects/{t.id}/action", data={"action": "unmute"})
+    assert zen.calls[-1][2] == {"muted": False}
+    db.session.refresh(t)
+    assert not t.muted and t.muted_until is None
+
+
+def test_timed_mute_dry_run(admin_client, account, zen):
+    t = obj("target", 100)
+    before = len(zen.calls)
+    resp = admin_client.post(
+        f"/objects/{t.id}/action", data={"action": "mute", "minutes": "240", "dry_run": "1"}
+    )
+    assert len(zen.calls) == before
+    assert "Dry run: would have muted it for 4 hours." in resp.get_data(as_text=True)
+
+
+def test_sync_reads_muted_until(admin_client, account, zen):
+    from datetime import UTC, datetime
+
+    from app.zen.sync import sync_account
+
+    zen.targets["srt"][0].update(muted=1, active_mute=True, muted_until="2026-12-31T18:00:00.000Z")
+    zen.sources[0].update(muted=1, active_mute=False, muted_until="2026-01-01T00:00:00.000Z")
+    sync_account(account)
+    t, s = obj("target", 100), obj("source", 1)
+    assert t.muted and t.muted_until_utc == datetime(2026, 12, 31, 18, tzinfo=UTC)
+    # Expired: ZEN Master reports it unmuted, so the old end is dropped.
+    assert not s.muted and s.muted_until is None
+
+
+def test_unmuted_objects_offer_the_timed_mute_menu(admin_client, account):
+    html = admin_client.get("/targets").get_data(as_text=True)
+    assert 'class="mute-menu"' in html
+    assert '"minutes": "60"' in html and "1 hour" in html
+    assert 'id="batch-mute-for"' in html

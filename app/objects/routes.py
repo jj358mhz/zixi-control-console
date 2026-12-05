@@ -22,10 +22,13 @@ from app.models import ZenAccount, ZenObject, db
 from app.objects.service import (
     ACTIONS,
     AccessDenied,
+    BadMuteTime,
+    Outcome,
     assign_targets_to_channel,
     can_access,
     channel_of,
     channels_using,
+    mute_window,
     objects_query,
     perform_action,
     refresh_object,
@@ -204,8 +207,14 @@ def action(object_id: int):
     if name not in ACTIONS:
         abort(400)
     dry_run = request.form.get("dry_run") == "1"
+    window = None
+    if name == "mute":
+        try:
+            window = mute_window(request.form.get("minutes"), request.form.get("until"))
+        except BadMuteTime as e:
+            return _cells_response([obj], {obj.id: Outcome(False, name, str(e))})
     try:
-        outcome = perform_action(current_user, obj, name, dry_run=dry_run)
+        outcome = perform_action(current_user, obj, name, dry_run=dry_run, window=window)
     except AccessDenied:
         abort(403)
     return _cells_response([obj], {obj.id: outcome})

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from flask import current_app
 from sqlalchemy.orm import Query
 
 from app.models import AuditEvent, User, ZenAccount, ZenObject, db
+from app.timefmt import parse_iso, zen_timestamp
 from app.zen.catalog import ASSIGNABLE_TARGET_SUBTYPES, CHANNEL, SOURCE, TARGET
 from app.zen.client import ZenAPIError
 from app.zen.sync import apply_row, client_for
@@ -33,8 +35,58 @@ ACTIONS: dict[str, Action] = {
 }
 
 
+# Timed mutes offered in the UI: minutes → label.
+MUTE_DURATIONS: dict[int, str] = {
+    15: "15 minutes",
+    60: "1 hour",
+    240: "4 hours",
+    1440: "24 hours",
+}
+# A longer mute is more likely a typo than a plan; mute indefinitely instead.
+MAX_MUTE = timedelta(days=30)
+
+
 class AccessDenied(Exception):
     pass
+
+
+class BadMuteTime(ValueError):
+    """A timed mute's end is missing, unreadable, past, or too far off."""
+
+
+@dataclass(frozen=True)
+class MuteWindow:
+    until: datetime  # aware UTC
+    label: str  # "for 1 hour" or "until 2026-12-05 15:30 UTC"
+
+
+def mute_window(
+    minutes: str | None, until: str | None, now: datetime | None = None
+) -> MuteWindow | None:
+    """The end of a timed mute from form values; None for an indefinite mute.
+
+    `minutes` is one of MUTE_DURATIONS; `until` is an ISO timestamp (the
+    browser sends the picked local time converted to UTC).
+    """
+    now = now or datetime.now(UTC)
+    if minutes:
+        try:
+            n = int(minutes)
+        except ValueError:
+            raise BadMuteTime("Pick one of the listed mute times.") from None
+        if n not in MUTE_DURATIONS:
+            raise BadMuteTime("Pick one of the listed mute times.")
+        return MuteWindow(now + timedelta(minutes=n), f"for {MUTE_DURATIONS[n]}")
+    if until:
+        end = parse_iso(until)
+        if end is None:
+            raise BadMuteTime("Couldn't read that date and time.")
+        if end <= now + timedelta(minutes=1):
+            raise BadMuteTime("Pick a time in the future.")
+        if end - now > MAX_MUTE:
+            raise BadMuteTime("Mute for 30 days at most, or mute without an end time.")
+        return MuteWindow(end, f"until {end:%Y-%m-%d %H:%M} UTC")
+    return None
 
 
 @dataclass
@@ -142,34 +194,54 @@ def _audit(
     )
 
 
-def perform_action(user: User, obj: ZenObject, action_name: str, *, dry_run: bool) -> Outcome:
-    """Run one ACTIONS entry against one object. Commits."""
+def perform_action(
+    user: User,
+    obj: ZenObject,
+    action_name: str,
+    *,
+    dry_run: bool,
+    window: MuteWindow | None = None,
+) -> Outcome:
+    """Run one ACTIONS entry against one object. Commits.
+
+    A `window` makes a mute timed: ZEN Master unmutes the object at its end.
+    """
     action = ACTIONS[action_name]
     if not can_access(user, obj.account):
         raise AccessDenied
 
+    changes = dict(action.changes)
+    audit_name = action.name
+    when = ""  # " for 1 hour", " until ... UTC"
+    if window is not None and action.name == "mute":
+        changes["muted_until"] = zen_timestamp(window.until)
+        audit_name = f"mute until {window.until:%Y-%m-%d %H:%M}Z"
+        when = f" {window.label}"
+
     if dry_run:
-        _audit(user, obj, action.name, None, json.dumps(action.changes), True)
+        _audit(user, obj, audit_name, None, json.dumps(changes), True)
         db.session.commit()
-        return Outcome(True, action.name, f"Dry run: would have {action.verb} it.", dry_run=True)
+        return Outcome(
+            True, action.name, f"Dry run: would have {action.verb} it{when}.", dry_run=True
+        )
 
     try:
-        resp = client_for(obj.account).update_object(
-            obj.kind, obj.subtype, obj.zen_id, action.changes
-        )
+        resp = client_for(obj.account).update_object(obj.kind, obj.subtype, obj.zen_id, changes)
     except ZenAPIError as e:
-        _audit(user, obj, action.name, e.status_code, e.body or str(e), False)
+        _audit(user, obj, audit_name, e.status_code, e.body or str(e), False)
         db.session.commit()
-        current_app.logger.warning("%s %s failed: %s", action.name, obj, e)
+        current_app.logger.warning("%s %s failed: %s", audit_name, obj, e)
         return Outcome(False, action.name, str(e), status_code=e.status_code)
 
     if isinstance(resp.result, dict) and resp.result.get("id") is not None:
         apply_row(obj, obj.kind, resp.result)
     else:
-        _apply_changes_locally(obj, action.changes)
-    _audit(user, obj, action.name, resp.status_code, resp.text, False)
+        _apply_changes_locally(obj, changes)
+    _audit(user, obj, audit_name, resp.status_code, resp.text, False)
     db.session.commit()
-    return Outcome(True, action.name, f"{action.verb.capitalize()}.", status_code=resp.status_code)
+    return Outcome(
+        True, action.name, f"{action.verb.capitalize()}{when}.", status_code=resp.status_code
+    )
 
 
 def _apply_changes_locally(obj: ZenObject, changes: dict[str, Any]) -> None:
@@ -182,6 +254,7 @@ def _apply_changes_locally(obj: ZenObject, changes: dict[str, Any]) -> None:
             obj.status = "pending"
     if "muted" in changes:
         obj.muted = bool(changes["muted"])
+        obj.muted_until = parse_iso(changes.get("muted_until")) if obj.muted else None
 
 
 def refresh_object(user: User, obj: ZenObject) -> Outcome:

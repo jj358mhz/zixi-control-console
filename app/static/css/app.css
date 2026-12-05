@@ -1356,6 +1356,94 @@ form.inline {
     color: #9cc8ff;
 }
 
+/* Timed mute: the ⏱ menu beside Mute, and the end time under the badge. */
+.mute-menu {
+    position: relative;
+    display: inline-block;
+}
+
+.mute-menu > summary {
+    list-style: none;
+    padding: 5px 8px;
+}
+
+.mute-menu > summary::-webkit-details-marker {
+    display: none;
+}
+
+/* Fixed, and placed by objects.js on open: the table and section around it
+   clip overflow, which would cut an absolutely positioned panel off. */
+.mute-menu__panel {
+    position: fixed;
+    z-index: 50;
+    min-width: 210px;
+    padding: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+}
+
+.mute-menu__title {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--text-dim);
+    margin: 4px 4px 6px;
+}
+
+.mute-menu__item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 6px 8px;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius);
+    color: var(--text-primary);
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.mute-menu__item:hover {
+    background: rgba(47, 140, 255, .14);
+}
+
+.mute-menu__custom {
+    display: flex;
+    gap: 6px;
+    padding: 0 4px 4px;
+}
+
+.mute-menu__until {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 6px;
+    background: rgba(255, 255, 255, .04);
+    color: var(--text-primary);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    color-scheme: dark;
+    font-size: 12px;
+}
+
+.mute-until {
+    margin-top: 4px;
+    font-size: 11.5px;
+    color: var(--text-dim);
+    white-space: nowrap;
+}
+
+.batch-bar__select {
+    padding: 7px 8px;
+    background: transparent;
+    color: var(--text-muted);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    font-size: 12.5px;
+    color-scheme: dark;
+}
+
 .button--action:disabled {
     opacity: .45;
     cursor: not-allowed;

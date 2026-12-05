@@ -18,6 +18,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from app.timefmt import as_utc
 from app.zen.catalog import (
     ASSIGNABLE_TARGET_SUBTYPES,
     KIND_LABELS,
@@ -141,6 +142,9 @@ class ZenObject(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown")
     is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     muted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # When a timed mute ends (ZEN Master's muted_until). None while unmuted or
+    # muted indefinitely.
+    muted_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # activeStates as [{type, code, short_message, message}].
     alerts_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Links to other objects, e.g. {"channel": {"subtypes": [...], "id": 12}}
@@ -169,6 +173,11 @@ class ZenObject(Base):
     @property
     def relations(self) -> dict[str, Any]:
         return json.loads(self.relations_json) if self.relations_json else {}
+
+    @property
+    def muted_until_utc(self) -> datetime | None:
+        """muted_until as an aware UTC datetime, only while muted."""
+        return as_utc(self.muted_until) if self.muted else None
 
     @property
     def kind_label(self) -> str:

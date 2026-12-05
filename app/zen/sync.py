@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.crypto import decrypt
 from app.models import ZenAccount, ZenObject, db
-from app.timefmt import as_utc
+from app.timefmt import as_utc, parse_iso
 from app.zen.catalog import (
     CHANNEL,
     CHANNEL_LIST_KEYS,
@@ -114,6 +114,7 @@ def apply_row(obj: ZenObject, kind: str, row: dict[str, Any]) -> None:
     obj.name = str(row.get("name") or f"#{row.get('id')}")[:255]
     obj.is_enabled = is_enabled
     obj.muted = _truthy(row.get("active_mute", row.get("muted")))
+    obj.muted_until = parse_iso(row.get("muted_until")) if obj.muted else None
     obj.status = normalize_status(row.get("generalStatus"), is_enabled)
     alerts = _alerts(row)
     obj.alerts_json = json.dumps(alerts) if alerts else None
