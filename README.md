@@ -1,5 +1,8 @@
 # 📡 zixi-control-console
 
+[![Release](https://img.shields.io/github/v/release/jj358mhz/zixi-control-console?label=release&color=2f8cff)](https://github.com/jj358mhz/zixi-control-console/releases/latest)
+[![CI](https://github.com/jj358mhz/zixi-control-console/actions/workflows/ci.yml/badge.svg)](https://github.com/jj358mhz/zixi-control-console/actions/workflows/ci.yml)
+
 Multi-user web console for Zixi **ZEN Master** sources, channels and targets.
 Built on the same stack and design language as
 [csl-slicer-console](https://github.com/jj358mhz/csl-slicer-console): Flask,
@@ -48,6 +51,12 @@ HTMX, SQLite, no build step.
   objects are added or removed in ZEN Master, the page offers a reload instead
   of rearranging under your cursor.
 
+## 🚀 Live Deployment
+
+Deployed on the homelab Utility Pi and fronted by Caddy, behind the Authentik
+gate (`slicer-tools` group), at **[zixi.telcomjj.com](https://zixi.telcomjj.com)**
+*(LAN only)*.
+
 ## 🏗️ Architecture
 
 | Layer            | Tech                                                |
@@ -62,6 +71,8 @@ HTMX, SQLite, no build step.
 | WSGI server      | gunicorn                                            |
 | Runtime          | Python 3.12 in a slim Debian container              |
 | Package manager  | [uv](https://docs.astral.sh/uv/)                    |
+| Reverse proxy    | Caddy (homelab-utility stack) with Cloudflare TLS   |
+| Auth gate        | Authentik forward auth (homelab-utility stack)      |
 
 ### How it talks to ZEN Master
 
@@ -128,6 +139,57 @@ Sign in with the bootstrap admin, open **ZEN Accounts → Add Account** and past
 an API key from ZEN Master (**Settings → API Keys**). The key's role and tags
 decide what the console can see and change. Every compose command for this
 instance needs both `-f` flags.
+
+## 🚢 Production deployment
+
+Runs on the Utility Pi from a clone at `~/git/zixi-control-console`, on the
+shared `auth-net` network with Caddy (no host port). Secrets live in that
+clone's `.env`, which is gitignored.
+
+**`.github/workflows/deploy.yml`** SSHes into the Pi on every push to `main`,
+on every `v*` tag, and on demand (`gh workflow run deploy.yml`). It
+fast-forwards the clone, builds with `APP_VERSION=$(git describe --tags)`, and
+restarts the container. It needs three repo secrets: `DEPLOY_HOST`,
+`DEPLOY_USER` and `DEPLOY_SSH_KEY`. The matching public key is
+`deploy_ssh_keys/keys/github-actions_zixi-control-console.pub` in
+ansible-homelab.
+
+### First-time setup on the Pi
+
+```bash
+mkdir -p ~/git && cd ~/git
+git clone git@github.com:jj358mhz/zixi-control-console.git
+cd zixi-control-console
+cp .env.example .env    # then fill in the values below
+docker compose up -d --build
+docker logs zixi-control-console --tail 20
+```
+
+In `.env`, set `SECRET_KEY`, `FERNET_KEY`, `BOOTSTRAP_ADMIN_EMAIL` and
+`BOOTSTRAP_ADMIN_PASSWORD`, plus `AUTHENTIK_GATE_SECRET` (the same value as
+Caddy's). **Back up `FERNET_KEY`**: without it, every stored ZEN API key has to
+be entered again.
+
+## 🏷️ Releasing
+
+Same flow as csl-slicer-console:
+
+1. Work on a branch and open a PR. In the PR, bump `version` in
+   `pyproject.toml` (and `uv lock`), and move `[Unreleased]` in `CHANGELOG.md`
+   to the new version.
+2. Merge to `main`. CI has passed, and the deploy runs.
+3. Tag the merge and publish the release. The tag push deploys again, so the
+   running version reads as a clean `vX.Y.Z`:
+
+```bash
+git checkout main && git pull
+git tag -a v0.2.0 -m "v0.2.0"
+git push origin v0.2.0
+gh release create v0.2.0 --title "v0.2.0 — <one-line summary>" --notes-file <notes.md>
+```
+
+Release notes use the CHANGELOG section's headings (🚀 Added, 💄 Changed, 🐛 Fixed,
+📚 Docs) and end with a **Full Changelog** compare link.
 
 ## ⚙️ Environment
 
