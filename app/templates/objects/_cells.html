@@ -1,0 +1,130 @@
+{# The parts of an object's row that change: status, name, links, alerts,
+   actions. Rendered in the row itself, and again as out-of-band swaps by
+   actions and polls, which leave the row's checkbox alone. #}
+
+{% macro status_cell(o, oob=false) -%}
+<td class="obj-status" id="status-{{ o.id }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+    <span class="badge badge--status badge--status--{{ o.status }}" title="generalStatus: {{ o.status }}">{{ status_labels[o.status] }}</span>
+    {% if o.muted %}<span class="badge badge--muted" title="Notifications muted in ZEN Master">Muted</span>{% endif %}
+</td>
+{%- endmacro %}
+
+{% macro obj_link(o) -%}
+<a href="{{ url_for('objects.detail', object_id=o.id) }}" class="obj-link obj-link--{{ o.status }}" title="{{ o.kind_label }} · {{ o.subtype_label }} · {{ status_labels[o.status] }}">{{ o.name }}</a>
+{%- endmacro %}
+
+{% macro rel_cell(o, r, oob=false) -%}
+<td class="obj-rel" id="rel-{{ o.id }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+    {% if o.kind == 'source' %}
+        {% for c in r.channels %}{{ obj_link(c) }}{% if not loop.last %}, {% endif %}{% else %}<span class="muted">no channels</span>{% endfor %}
+    {% elif o.kind == 'channel' %}
+        <div class="obj-rel__line"><span class="obj-rel__label">from</span>
+        {% for s in r.sources %}{{ obj_link(s) }}{% if not loop.last %}, {% endif %}{% else %}<span class="muted">—</span>{% endfor %}</div>
+        <div class="obj-rel__line"><span class="obj-rel__label">to</span>
+        {% if r.targets %}
+            {% set by = r.targets|groupby('status') %}
+            <span class="obj-rel__count">{{ r.targets|length }} target{{ '' if r.targets|length == 1 else 's' }}</span>
+            {% for status, items in by %}<span class="dot dot--{{ status }}" title="{{ items|length }} {{ status_labels[status] }}"></span>{{ items|length }} {% endfor %}
+        {% else %}<span class="muted">no targets</span>{% endif %}</div>
+    {% else %}
+        {% if r.channel %}{{ obj_link(r.channel) }}{% else %}<span class="muted">no channel</span>{% endif %}
+    {% endif %}
+</td>
+{%- endmacro %}
+
+{% macro alerts_cell(o, oob=false) -%}
+<td class="obj-alerts" id="alerts-{{ o.id }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+    {% for a in o.alerts[:3] %}
+        <div class="alert-line alert-line--{{ a.type }}" title="{{ a.message or a.short_message }}{% if a.code %} ({{ a.code }}){% endif %}">{{ a.short_message or a.code }}</div>
+    {% endfor %}
+    {% if o.alerts|length > 3 %}<div class="muted">+{{ o.alerts|length - 3 }} more</div>{% endif %}
+</td>
+{%- endmacro %}
+
+{% macro actions_cell(o, outcome=none, oob=false) -%}
+<td class="obj-actions" id="actions-{{ o.id }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+    <div class="obj-actions__buttons">
+        {% set toggle = 'disable' if o.is_enabled else 'enable' %}
+        {% set mute = 'unmute' if o.muted else 'mute' %}
+        {% for name in [toggle, mute] %}
+            {% set a = actions[name] %}
+            <button type="button"
+                    class="button button--action button--action--{{ name }}"
+                    hx-post="{{ url_for('objects.action', object_id=o.id) }}"
+                    hx-vals='{"action": "{{ name }}"}'
+                    hx-include="#global-dry-run-value"
+                    hx-swap="none"
+                    data-action="{{ name }}"
+                    {% if a.confirm %}data-confirm="{{ a.label }} {{ o.kind_label|lower }} “{{ o.name }}”?"{% endif %}>
+                <span class="button__label">{{ a.label }}</span>
+            </button>
+        {% endfor %}
+        <button type="button" class="button button--action"
+                hx-post="{{ url_for('objects.refresh', object_id=o.id) }}"
+                hx-swap="none"
+                title="Re-read this {{ o.kind_label|lower }} from ZEN Master">↻</button>
+        {% if o.object_link %}
+            <a class="button button--action" href="{{ o.object_link }}" target="_blank" rel="noopener"
+               title="Open in ZEN Master">ZEN ↗</a>
+        {% endif %}
+    </div>
+    {% if outcome %}
+        <div class="obj-result obj-result--{{ 'ok' if outcome.ok else 'error' }}{% if outcome.dry_run %} obj-result--dry{% endif %}"
+             data-outcome-ok="{{ 1 if outcome.ok else 0 }}">
+            {{ outcome.message }}{% if outcome.status_code and not outcome.ok %} (HTTP {{ outcome.status_code }}){% endif %}
+        </div>
+    {% endif %}
+</td>
+{%- endmacro %}
+
+{% macro name_cell(o, with_thumb=true, oob=false) -%}
+<td class="obj-name" id="name-{{ o.id }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+    <div class="obj-name__wrap">
+        {% if o.kind == 'source' and with_thumb %}
+            <img class="obj-thumb" loading="lazy" alt=""
+                 src="{{ url_for('objects.preview', object_id=o.id) }}"
+                 onerror="this.classList.add('obj-thumb--none')">
+        {% endif %}
+        <div>
+            <a href="{{ url_for('objects.detail', object_id=o.id) }}" class="obj-name__link">{{ o.name }}</a>
+            <div class="obj-name__meta">{{ o.subtype_label }} · #{{ o.zen_id }}</div>
+        </div>
+    </div>
+</td>
+{%- endmacro %}
+
+{% macro row(o, r, outcome=none, selectable=true, with_thumb=true) -%}
+<tr class="obj-row" id="obj-{{ o.id }}" data-id="{{ o.id }}" data-status="{{ o.status }}"
+    data-search="{{ o.search_text }}" data-assignable="{{ 1 if o.can_assign_channel else 0 }}"
+    data-account="{{ o.account_id }}" data-name="{{ o.name }}"
+    data-enabled="{{ 1 if o.is_enabled else 0 }}">
+    {% if selectable %}<td class="obj-select"><input type="checkbox" class="obj-checkbox" value="{{ o.id }}" aria-label="Select {{ o.name }}"></td>{% endif %}
+    {{ status_cell(o) }}
+    {{ name_cell(o, with_thumb) }}
+    {{ rel_cell(o, r) }}
+    {{ alerts_cell(o) }}
+    {{ actions_cell(o, outcome) }}
+</tr>
+{%- endmacro %}
+
+{% macro oob(o, r, outcome=none) -%}
+<template>
+    {{ status_cell(o, oob=true) }}
+    {{ rel_cell(o, r, oob=true) }}
+    {{ alerts_cell(o, oob=true) }}
+    {{ actions_cell(o, outcome, oob=true) }}
+</template>
+{%- endmacro %}
+
+{% macro table_head(kind, selectable=true) -%}
+<thead>
+<tr>
+    {% if selectable %}<th class="obj-select"></th>{% endif %}
+    <th>Status</th>
+    <th>Name</th>
+    <th>{% if kind == 'source' %}Channels{% elif kind == 'channel' %}Source → Targets{% else %}Channel{% endif %}</th>
+    <th>Alerts</th>
+    <th>Actions</th>
+</tr>
+</thead>
+{%- endmacro %}

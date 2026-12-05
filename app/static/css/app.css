@@ -1,0 +1,1555 @@
+/* ============================================================================
+   Zixi Control Console — dark control-panel styling
+   ============================================================================
+   near-black surfaces, off-white text, blue (#2f8cff) accent.
+   Shares its layout and components with csl-slicer-console.
+
+   Table of contents
+   -----------------
+   01. Design tokens (custom properties)
+   02. Base elements (reset, body, links, code, scrollbar)
+   03. Site header (topbar)
+   04. Page layout (main, page-header)
+   05. Cards
+   06. Forms & fields
+   07. Buttons & links
+   08. Flash messages
+   09. Data tables
+   10. Badges
+   11. Tabs
+   12. Filter bar (audit log)
+   13. Checkbox lists
+   14. Account sections
+   16. Action buttons & results
+   17. Batch selection & floating action bar
+   18. Modal (confirmation dialog)
+   20. Version badge
+   30. ZEN objects: status pills, tables, overview
+   ============================================================================ */
+
+
+/* ==========================================================================
+   01. Design tokens
+   ========================================================================== */
+
+:root {
+    /* Surfaces */
+    --bg: #0a0a0b;
+    --surface: #141416;
+    --surface-2: #1a1a1c;
+    --surface-input: #0a0a0b;
+
+    /* Borders */
+    --border: rgba(255, 255, 255, .08);
+    --border-strong: rgba(255, 255, 255, .12);
+    --border-focus: rgba(47, 140, 255, .5);
+
+    /* Text */
+    --text: #f0f0f2;
+    --text-primary: #ffffff;
+    --text-muted: #c7c7cb;
+    --text-dim: #9a9a9e;
+    --text-faint: #7a7a80;
+
+    /* Accent (blue) */
+    --accent: #2f8cff;
+    --accent-hover: #5aa5ff;
+    --accent-bg: rgba(47, 140, 255, .08);
+    --accent-grad: linear-gradient(135deg, #2f8cff, #14b8a6);
+
+    /* Gold: paused badges */
+    --pin: #e3b341;
+    --pin-soft: rgba(227, 179, 65, .45);
+
+    /* Semantic aliases */
+    --primary: var(--accent);
+    --primary-hover: var(--accent-hover);
+    --error: #e05252;
+    --success: #22c55e;
+    --info: #38bdf8;
+
+    /* Floating batch bar: deep cyan, so it stands off the cards behind it */
+    --batch-bar-bg: #0f2a38;
+    --batch-bar-border: #22d3ee;
+
+    /* Radii */
+    --radius-sm: 4px;
+    --radius: 6px;
+    --radius-lg: 8px;
+
+    /* Fonts */
+    --font-body: Helvetica, Arial, sans-serif;
+    --font-display: "Space Grotesk", Helvetica, Arial, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+
+
+/* ==========================================================================
+   02. Base elements
+   ========================================================================== */
+
+* {
+    box-sizing: border-box;
+}
+
+html, body {
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    font-family: var(--font-body);
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--text);
+    background: var(--bg);
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+}
+
+a {
+    color: var(--accent);
+    text-decoration: none;
+}
+
+a:hover {
+    color: var(--accent-hover);
+}
+
+code {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+    padding: 1px 6px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, .06);
+    color: var(--text-muted);
+}
+
+.mono {
+    font-family: var(--font-mono);
+    font-size: 13px;
+}
+
+.muted {
+    color: var(--text-dim);
+    font-size: 13px;
+}
+
+::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, .12);
+    border-radius: 6px;
+}
+
+
+/* ==========================================================================
+   03. Site header
+   ========================================================================== */
+
+.site-header {
+    height: 56px;
+    background: #000;
+    border-bottom: 1px solid var(--border);
+}
+
+.site-header__inner {
+    max-width: 1080px;
+    height: 100%;
+    margin: 0 auto;
+    padding: 0 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.site-header__brand {
+    color: var(--text-primary);
+    text-decoration: none;
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 20px;
+    letter-spacing: -0.2px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+/* Gradient tile before the brand text — mirrors .brand-mark from the generator */
+.site-header__brand::before {
+    content: "Z";
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    background: var(--accent-grad);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    font-weight: 900;
+    color: #fff;
+}
+
+.site-header__nav {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 13px;
+    color: var(--text-dim);
+}
+
+.site-header__link {
+    color: var(--text-dim);
+    text-decoration: none;
+    font-size: 13px;
+}
+
+.site-header__link:hover {
+    color: var(--text-primary);
+}
+
+.site-header__user {
+    color: var(--text-dim);
+    font-size: 13px;
+}
+
+.site-header__logout {
+    display: inline;
+    margin: 0;
+}
+
+
+/* ==========================================================================
+   04. Page layout
+   ========================================================================== */
+
+.site-main {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 36px 40px 60px;
+}
+
+.page-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 32px;
+}
+
+.page-header h1 {
+    margin: 0;
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--text-primary);
+    letter-spacing: -0.3px;
+    line-height: 1.15;
+}
+
+.page-header__meta {
+    color: var(--text-dim);
+    font-size: 13px;
+}
+
+
+/* ==========================================================================
+   05. Cards
+   ========================================================================== */
+
+.card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1.5rem;
+    margin-bottom: 1.5rem;
+}
+
+.card--narrow {
+    max-width: 400px;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+.card h1 {
+    margin-top: 0;
+    font-size: 24px;
+}
+
+
+/* ==========================================================================
+   06. Forms & fields
+   ========================================================================== */
+
+.field {
+    margin-bottom: 1rem;
+    display: flex;
+    flex-direction: column;
+}
+
+.field label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+}
+
+.field--inline {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.field--inline label {
+    margin: 0;
+}
+
+.field__error {
+    color: var(--error);
+    font-size: 12px;
+    margin: 6px 0 0;
+}
+
+.field__help {
+    color: var(--text-faint);
+    font-size: 12px;
+    margin: 6px 0 0;
+    line-height: 1.4;
+}
+
+.input {
+    width: 100%;
+    padding: 10px 12px;
+    background: var(--surface-input);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    font-size: 14px;
+    font-family: var(--font-mono);
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.input::placeholder {
+    color: var(--text-faint);
+}
+
+.input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-bg);
+}
+
+.form-actions {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    margin-top: 1rem;
+}
+
+
+/* ==========================================================================
+   07. Buttons & links
+   ========================================================================== */
+
+.button {
+    padding: 0.5rem 1rem;
+    border: none;
+    border-radius: var(--radius);
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 600;
+    font-family: var(--font-body);
+}
+
+.button--primary {
+    background: var(--accent);
+    color: #fff;
+    letter-spacing: 0.3px;
+    padding: 12px 22px;
+    transition: background 0.15s;
+}
+
+.button--primary:hover {
+    background: var(--accent-hover);
+    color: #fff;
+}
+
+.button--primary:focus {
+    outline: 2px solid var(--accent-hover);
+    outline-offset: 2px;
+}
+
+.button--link {
+    background: none;
+    color: var(--text-dim);
+    padding: 0.5rem 1rem;
+    text-decoration: none;
+}
+
+.button--link:hover {
+    color: var(--text-primary);
+}
+
+.link-button {
+    background: none;
+    border: none;
+    color: var(--accent);
+    cursor: pointer;
+    font-size: 13px;
+    padding: 0;
+}
+
+.link-button:hover {
+    color: var(--accent-hover);
+    text-decoration: underline;
+}
+
+.link-button:disabled {
+    color: var(--text-faint);
+    cursor: not-allowed;
+    text-decoration: none;
+}
+
+.link-button--danger {
+    color: var(--error);
+}
+
+.link-button--danger:hover {
+    color: #f47070;
+}
+
+form.inline {
+    display: inline;
+    margin: 0;
+}
+
+
+/* ==========================================================================
+   08. Flash messages
+   ========================================================================== */
+
+.flashes {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 1.5rem;
+}
+
+.flash {
+    padding: 0.75rem 1rem;
+    margin-bottom: 0.5rem;
+    border-radius: var(--radius);
+    border-left: 3px solid var(--info);
+    background: var(--surface);
+    font-size: 13px;
+}
+
+.flash--error {
+    border-left-color: var(--error);
+}
+
+.flash--success {
+    border-left-color: var(--success);
+}
+
+.flash--info {
+    border-left-color: var(--info);
+}
+
+
+/* ==========================================================================
+   09. Data tables
+   ========================================================================== */
+
+.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+}
+
+.data-table th,
+.data-table td {
+    padding: 0.75rem 1rem;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+}
+
+.data-table th {
+    background: var(--surface-2);
+    font-weight: 600;
+    font-size: 11px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.data-table tr:last-child td {
+    border-bottom: none;
+}
+
+.data-table td.actions {
+    text-align: right;
+}
+
+.data-table td.actions a,
+.data-table td.actions .link-button {
+    margin-left: 0.75rem;
+}
+
+
+/* ==========================================================================
+   10. Badges
+   ========================================================================== */
+
+.badge {
+    display: inline-block;
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: rgba(255, 255, 255, .06);
+    color: var(--text-muted);
+    border: 1px solid var(--border-strong);
+}
+
+.badge--admin {
+    background: var(--accent-bg);
+    color: var(--accent);
+    border-color: var(--border-focus);
+}
+
+.badge--active {
+    background: rgba(34, 197, 94, 0.12);
+    color: #86efac;
+    border-color: rgba(34, 197, 94, 0.3);
+}
+
+.badge--paused {
+    background: rgba(227, 179, 65, 0.12);
+    color: var(--pin);
+    border-color: var(--pin-soft);
+}
+
+
+/* ==========================================================================
+   11. Tabs
+   ========================================================================== */
+
+.tabs {
+    display: flex;
+    gap: 4px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 1.5rem;
+}
+
+.tab {
+    padding: 10px 16px;
+    color: var(--text-dim);
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 600;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    transition: color 0.15s, border-color 0.15s;
+}
+
+.tab:hover {
+    color: var(--text-primary);
+}
+
+.tab--active {
+    color: var(--text-primary);
+    border-bottom-color: var(--accent);
+}
+
+
+/* ==========================================================================
+   12. Filter bar (audit log)
+   ========================================================================== */
+
+.filter-bar {
+    display: flex;
+    gap: 1rem;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+.filter-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 180px;
+}
+
+.filter-field span {
+    color: var(--text-dim);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.filter-actions {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.audit-response {
+    max-width: 380px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-dim);
+    font-size: 12px;
+}
+
+
+/* ==========================================================================
+   13. Checkbox lists
+   ========================================================================== */
+
+.checkbox-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.checkbox-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--radius);
+    border: 1px solid transparent;
+    cursor: pointer;
+    font-size: 13px;
+}
+
+.checkbox-row:hover {
+    background: rgba(255, 255, 255, .04);
+}
+
+.checkbox-row:has(input:checked) {
+    border-color: var(--border-focus);
+    background: var(--accent-bg);
+}
+
+.checkbox-row input {
+    accent-color: var(--accent);
+    margin: 0;
+}
+
+
+/* ==========================================================================
+   14. Account sections (dashboard groupings)
+   ========================================================================== */
+
+.account-section {
+    margin-bottom: 32px;
+}
+
+.account-section:last-child {
+    margin-bottom: 0;
+}
+
+.account-section__header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin: 0 0 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+}
+
+.account-section__title {
+    margin: 0;
+    padding: 0;
+    border: none;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+}
+
+.section-selectall {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    cursor: pointer;
+}
+
+.section-selectall input {
+    accent-color: var(--accent);
+    margin: 0;
+}
+
+
+/* ==========================================================================
+   16. Action buttons & results
+   ========================================================================== */
+
+.button--action {
+    padding: 8px 12px;
+    background: transparent;
+    color: var(--text-muted);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 600;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.button--action:hover {
+    background: rgba(255, 255, 255, .04);
+    color: var(--text-primary);
+    border-color: var(--text-faint);
+}
+
+.button__label {
+    text-transform: capitalize;
+}
+
+.htmx-indicator {
+    display: none;
+    margin-left: 0.4rem;
+}
+
+.htmx-request .htmx-indicator {
+    display: inline;
+}
+
+.htmx-request.button--action {
+    opacity: 0.6;
+    pointer-events: none;
+}
+
+
+/* ==========================================================================
+   17. Batch selection & floating action bar
+   ========================================================================== */
+
+.batch-bar {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 18px;
+    background: var(--batch-bar-bg);
+    border: 2px solid var(--batch-bar-border);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.7), 0 0 18px rgba(34, 211, 238, 0.25);
+    z-index: 100;
+}
+
+.batch-bar[hidden] {
+    display: none !important;
+}
+
+.batch-bar__count {
+    font-weight: 700;
+    color: var(--text-primary);
+    font-size: 13px;
+    padding-right: 14px;
+    border-right: 1px solid rgba(34, 211, 238, 0.4);
+}
+
+.batch-bar__actions {
+    display: flex;
+    gap: 8px;
+}
+
+/* The usual accent is too dim to read on the cyan background */
+.batch-bar .link-button {
+    color: #9cc8ff;
+}
+
+.batch-bar .link-button:hover {
+    color: var(--text-primary);
+}
+
+
+/* ==========================================================================
+   18. Modal (confirmation dialog)
+   ========================================================================== */
+
+.modal {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.modal[hidden] {
+    display: none !important;
+}
+
+.modal__backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.6);
+}
+
+.modal__panel {
+    position: relative;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    padding: 24px;
+    max-width: 480px;
+    width: calc(100% - 40px);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+}
+
+.modal__title {
+    margin: 0 0 8px;
+    font-size: 18px;
+    color: var(--text-primary);
+}
+
+.modal__body {
+    margin: 0 0 20px;
+    color: var(--text-muted);
+    font-size: 13.5px;
+    line-height: 1.5;
+}
+
+.modal__actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+}
+
+.modal__actions .button--link:focus-visible {
+    outline: 2px solid var(--text-faint);
+    outline-offset: 2px;
+}
+
+/* Confirm button tinted to match the action being confirmed. */
+.button--confirm--disable {
+    background: var(--error);
+}
+
+.button--confirm--disable:hover {
+    background: #e86f6f;
+}
+
+.button--confirm--enable {
+    background: #16a34a;
+}
+
+.button--confirm--enable:hover {
+    background: var(--success);
+}
+
+
+/* ==========================================================================
+   19 · Account nav & collapsible sections
+   ========================================================================== */
+
+/* --- section header: chevron + count -------------------------------------- */
+
+.account-section__header {
+    cursor: pointer;
+    user-select: none;
+}
+
+.account-section__chevron {
+    display: inline-block;
+    width: 0.75rem;
+    height: 0.75rem;
+    margin-right: 0.5rem;
+    color: var(--text-muted, #9aa0a6);
+    font-size: 0.7rem;
+    line-height: 1;
+    transition: transform 200ms ease-out;
+    transform: rotate(90deg); /* ▼ expanded */
+    flex-shrink: 0;
+}
+
+.account-section--collapsed .account-section__chevron {
+    transform: rotate(0deg); /* ▶ collapsed */
+}
+
+.account-section__count {
+    margin-left: 0.4rem;
+    font-weight: 400;
+    color: var(--text-muted, #9aa0a6);
+    font-size: 0.9em;
+}
+
+/* Keep "Select all" clickable without toggling the section */
+.account-section__header .section-selectall {
+    margin-left: auto;
+}
+
+.account-section__actions {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-left: auto;
+}
+
+.account-section__actions .section-selectall {
+    margin-left: 0;
+}
+
+/* --- collapsible grid ----------------------------------------------------- */
+
+.account-section__body {
+    overflow: hidden;
+    max-height: 20000px; /* effectively "auto" for the transition */
+    transition: max-height 200ms ease-out;
+}
+
+.account-section--collapsed .account-section__body {
+    max-height: 0;
+}
+
+/* --- header controls (collapse/expand all) -------------------------------- */
+
+.page-header__controls {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.btn-ghost {
+    background: transparent;
+    border: 1px solid var(--border, #2a2a2a);
+    color: var(--text, #e8e8e8);
+    padding: 0.35rem 0.7rem;
+    border-radius: 6px;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: background 120ms ease, border-color 120ms ease;
+}
+
+.btn-ghost:hover {
+    background: var(--surface-2, #1a1a1a);
+    border-color: var(--accent, #2f8cff);
+}
+
+/* --- workspace nav chips -------------------------------------------------- */
+
+.workspace-nav {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    padding: 0.6rem 0;
+    margin-bottom: 1rem;
+    background: var(--surface-0, #0d0d0d);
+    border-bottom: 1px solid var(--border, #2a2a2a);
+}
+
+.workspace-nav__chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.35rem 0.85rem;
+    border-radius: 999px;
+    background: var(--surface-2, #1a1a1a);
+    color: var(--text, #e8e8e8);
+    font-size: 0.85rem;
+    text-decoration: none;
+    border: 1px solid transparent;
+    transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+    cursor: pointer;
+}
+
+.workspace-nav__chip:hover {
+    border-color: var(--accent, #2f8cff);
+}
+
+.workspace-nav__chip--active {
+    background: var(--accent, #2f8cff);
+    color: #fff;
+    border-color: var(--accent, #2f8cff);
+}
+
+.workspace-nav__chip-count {
+    opacity: 0.75;
+    font-size: 0.8em;
+}
+
+/* --- narrow viewport: hide chip nav, force sections open ------------------ */
+
+@media (max-width: 640px) {
+    /* Chip nav: horizontal scroll instead of wrap so it fits narrow screens */
+    .workspace-nav {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none; /* Firefox */
+    }
+
+    .workspace-nav::-webkit-scrollbar {
+        display: none; /* WebKit */
+    }
+
+    .workspace-nav__chip {
+        flex-shrink: 0; /* prevent chips from squishing when scrolling */
+    }
+
+    /* Tap-target audit: Apple HIG minimum 44px for section headers */
+    .account-section__header {
+        min-height: 44px;
+        align-items: center;
+    }
+}
+
+/* ==========================================================================
+   20. Version badge
+   ========================================================================== */
+
+.site-header__brand-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.site-header__version {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(47, 140, 255, 0.12);
+    color: var(--accent, #2f8cff);
+    font-size: 12px;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-weight: 500;
+    text-decoration: none;
+    line-height: 1.4;
+    border: 1px solid rgba(47, 140, 255, 0.25);
+    transition: background 120ms ease, border-color 120ms ease;
+    white-space: nowrap;
+}
+
+.site-header__version:hover {
+    background: rgba(47, 140, 255, 0.22);
+    border-color: var(--accent, #2f8cff);
+    text-decoration: none;
+}
+
+.account-section {
+    scroll-margin-top: 4rem;
+}
+
+
+
+/* ==========================================================================
+   30. ZEN objects: status pills, tables, overview
+   ========================================================================== */
+
+:root {
+    --st-good: #22c55e;
+    --st-warning: #e3b341;
+    --st-bad: #e05252;
+    --st-pending: #38bdf8;
+    --st-disabled: #6b6b72;
+    --st-unknown: #9a9a9e;
+}
+
+.site-header__link--active {
+    color: var(--text-primary);
+    box-shadow: inset 0 -2px 0 var(--accent);
+    padding-bottom: 2px;
+}
+
+.text-error {
+    color: var(--error);
+}
+
+/* Status pills: solid fills so state reads at a glance. */
+.badge--status {
+    font-weight: 700;
+    color: #18181a;
+    border-color: transparent;
+}
+
+.badge--status--good { background: var(--st-good); }
+.badge--status--warning { background: var(--st-warning); }
+.badge--status--bad {
+    background: var(--st-bad);
+    color: #fff;
+    --pulse-color: rgba(224, 82, 82, 0.8);
+    animation: badge-pulse 1.6s ease-in-out infinite;
+}
+.badge--status--pending { background: var(--st-pending); }
+.badge--status--disabled { background: var(--st-disabled); color: #f0f0f2; }
+.badge--status--unknown { background: var(--st-unknown); }
+
+@keyframes badge-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 transparent; }
+    50% { box-shadow: 0 0 10px 2px var(--pulse-color); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .badge--status--bad { animation: none; }
+}
+
+.badge--muted {
+    background: rgba(255, 255, 255, .06);
+    color: var(--text-dim);
+    margin-left: 4px;
+}
+
+.badge--dry {
+    background: rgba(56, 189, 248, .12);
+    color: var(--info);
+    border-color: rgba(56, 189, 248, .35);
+}
+
+.badge--error {
+    background: rgba(224, 82, 82, .12);
+    color: #f3a5a5;
+    border-color: rgba(224, 82, 82, .35);
+}
+
+.dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin: 0 3px 0 6px;
+    vertical-align: middle;
+    background: var(--st-unknown);
+}
+
+.dot--good { background: var(--st-good); }
+.dot--warning { background: var(--st-warning); }
+.dot--bad { background: var(--st-bad); }
+.dot--pending { background: var(--st-pending); }
+.dot--disabled { background: var(--st-disabled); }
+
+/* --- status filter chips ---------------------------------------------------- */
+
+.status-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 16px;
+}
+
+.status-chip {
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    color: var(--text-muted);
+    border-radius: 999px;
+    padding: 4px 12px;
+    font-size: 12.5px;
+    cursor: pointer;
+}
+
+.status-chip span:last-child {
+    color: var(--text-dim);
+    margin-left: 4px;
+}
+
+.status-chip:hover {
+    color: var(--text-primary);
+}
+
+.status-chip--active {
+    border-color: var(--accent);
+    color: var(--text-primary);
+    background: var(--accent-bg);
+}
+
+.obj-filter-input {
+    width: 240px;
+}
+
+/* --- object tables ------------------------------------------------------------ */
+
+.obj-table {
+    width: 100%;
+}
+
+.obj-table td {
+    vertical-align: middle;
+}
+
+.obj-row[hidden] {
+    display: none;
+}
+
+.obj-row:has(.obj-checkbox:checked) {
+    background: rgba(34, 211, 238, .06);
+}
+
+.obj-row:target {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+.obj-select {
+    width: 28px;
+}
+
+.obj-status {
+    white-space: nowrap;
+    width: 1%;
+}
+
+.obj-name__wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.obj-name__link {
+    color: var(--text-primary);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.obj-name__link:hover {
+    color: var(--accent-hover);
+}
+
+.obj-name__meta {
+    color: var(--text-dim);
+    font-size: 11.5px;
+}
+
+.obj-thumb {
+    width: 64px;
+    height: 36px;
+    object-fit: cover;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    flex: none;
+}
+
+.obj-thumb--none {
+    visibility: hidden;
+}
+
+.obj-rel {
+    font-size: 12.5px;
+    max-width: 320px;
+}
+
+.obj-rel__line + .obj-rel__line {
+    margin-top: 2px;
+}
+
+.obj-rel__label {
+    display: inline-block;
+    width: 34px;
+    color: var(--text-faint);
+    font-size: 11px;
+    text-transform: uppercase;
+}
+
+.obj-rel__count {
+    margin-right: 4px;
+}
+
+.obj-link {
+    color: var(--text);
+    text-decoration: none;
+    border-bottom: 1px dotted var(--text-faint);
+}
+
+.obj-link--bad { color: #f3a5a5; }
+.obj-link--warning { color: #f0d488; }
+.obj-link--disabled { color: var(--text-dim); }
+
+.obj-alerts {
+    font-size: 12px;
+    max-width: 280px;
+}
+
+.alert-line {
+    padding-left: 8px;
+    border-left: 2px solid var(--st-warning);
+    color: var(--text-muted);
+    margin: 2px 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.alert-line--error {
+    border-left-color: var(--st-bad);
+}
+
+.alert-list {
+    list-style: none;
+    padding: 0;
+}
+
+.alert-list .alert-line {
+    padding: 6px 10px;
+    margin: 6px 0;
+    background: var(--surface-2);
+}
+
+.obj-actions {
+    white-space: nowrap;
+    width: 1%;
+}
+
+.obj-actions__buttons {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+}
+
+.obj-actions .button--action {
+    padding: 5px 10px;
+    text-decoration: none;
+    display: inline-block;
+}
+
+.button--action--disable {
+    border-color: rgba(224, 82, 82, .45);
+    color: #f3a5a5;
+}
+
+.button--action--disable:hover {
+    background: rgba(224, 82, 82, .15);
+    border-color: var(--error);
+    color: #fff;
+}
+
+.button--action--enable {
+    border-color: rgba(34, 197, 94, .4);
+    color: #86efac;
+}
+
+.button--action--enable:hover {
+    background: rgba(34, 197, 94, .12);
+    border-color: var(--success);
+    color: #fff;
+}
+
+.button--action--assign {
+    border-color: rgba(47, 140, 255, .5);
+    color: #9cc8ff;
+}
+
+.button--action:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+
+.obj-result {
+    margin-top: 6px;
+    font-size: 12px;
+    white-space: normal;
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
+    max-width: 300px;
+}
+
+.obj-result--ok {
+    background: rgba(34, 197, 94, .08);
+    border-left: 3px solid var(--success);
+}
+
+.obj-result--error {
+    background: rgba(224, 82, 82, .08);
+    border-left: 3px solid var(--error);
+}
+
+.obj-result--dry {
+    background: rgba(56, 189, 248, .08);
+    border-left-color: var(--info);
+}
+
+body.dry-run .site-main::before {
+    content: "Dry-run mode: actions are logged, not sent to ZEN Master";
+    display: block;
+    margin-bottom: 12px;
+    padding: 6px 12px;
+    border-radius: var(--radius);
+    background: rgba(56, 189, 248, .1);
+    color: var(--info);
+    font-size: 12.5px;
+}
+
+.account-section__synced {
+    color: var(--text-faint);
+    font-size: 12px;
+    margin-right: 8px;
+}
+
+.section-changed {
+    margin: 8px 0;
+    padding: 6px 12px;
+    background: var(--accent-bg);
+    border-left: 3px solid var(--accent);
+    font-size: 13px;
+}
+
+.section-changed[hidden] {
+    display: none;
+}
+
+.section-empty {
+    padding: 8px 0 16px;
+}
+
+.batch-bar select.input {
+    width: auto;
+}
+
+/* --- detail page ------------------------------------------------------------ */
+
+.detail-card .obj-table {
+    margin-bottom: 16px;
+}
+
+.detail-thumb {
+    display: block;
+    max-width: 480px;
+    width: 100%;
+    border-radius: var(--radius);
+    margin-bottom: 16px;
+    background: var(--surface-2);
+}
+
+.detail-facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 6px 18px;
+    font-size: 13px;
+}
+
+.detail-facts dt {
+    color: var(--text-dim);
+}
+
+.detail-facts dd {
+    margin: 0;
+}
+
+.detail-related {
+    margin-top: 28px;
+}
+
+/* --- overview ----------------------------------------------------------------- */
+
+.overview-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+    gap: 16px;
+    margin-bottom: 28px;
+}
+
+.overview-card__header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 12px;
+}
+
+.overview-card__header h2 {
+    margin: 0;
+}
+
+.overview-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.overview-table th {
+    text-align: left;
+    font-weight: 600;
+    width: 80px;
+    padding: 6px 0;
+}
+
+.overview-table th a {
+    color: var(--text);
+    text-decoration: none;
+}
+
+.overview-table__total {
+    width: 40px;
+    text-align: right;
+    padding-right: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.overview-table__counts {
+    white-space: nowrap;
+    padding-left: 12px;
+    text-align: right;
+}
+
+.overview-table td:nth-child(3) {
+    width: 100%;
+}
+
+.status-bar {
+    display: flex;
+    min-width: 80px;
+    height: 10px;
+    border-radius: 5px;
+    overflow: hidden;
+    background: var(--surface-2);
+    gap: 1px;
+}
+
+.status-bar__seg--good { background: var(--st-good); }
+.status-bar__seg--warning { background: var(--st-warning); }
+.status-bar__seg--bad { background: var(--st-bad); }
+.status-bar__seg--pending { background: var(--st-pending); }
+.status-bar__seg--disabled { background: var(--st-disabled); }
+.status-bar__seg--unknown { background: var(--st-unknown); }
+
+.count {
+    font-size: 12px;
+    margin-left: 8px;
+    text-decoration: none;
+}
+
+.count--bad { color: #f3a5a5; }
+.count--warning { color: #f0d488; }
+.count--pending { color: #9cdcf8; }
+.count--disabled { color: var(--text-dim); }
+
+.row--muted {
+    opacity: .6;
+}
+
+@media (max-width: 900px) {
+    .obj-alerts,
+    .obj-table th:nth-child(5) {
+        display: none;
+    }
+
+    .overview-grid {
+        grid-template-columns: 1fr;
+    }
+}

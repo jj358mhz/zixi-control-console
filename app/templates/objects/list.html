@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% import "objects/_cells.html" as cells with context %}
+{% set many = kind_labels[kind].many %}
+{% block title_suffix %} — {{ many }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>{{ many }}</h1>
+    <div class="page-header__controls">
+        {% if total %}
+        <input type="search" id="obj-filter" class="input obj-filter-input"
+               placeholder="Filter {{ many|lower }}…" autocomplete="off"
+               title="Matches name, type, ID, status, alert text, or “muted”"
+               aria-label="Filter {{ many|lower }}" value="{{ query }}">
+        {% endif %}
+        {% if current_user.is_admin %}
+        <form method="post" action="{{ url_for('admin.sync_all') }}" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="next" value="{{ request.full_path }}">
+            <button type="submit" class="btn-ghost" title="Fetch every account from ZEN Master now">Sync all</button>
+        </form>
+        {% endif %}
+        <button type="button" class="btn-ghost" id="collapse-all-btn">Collapse all</button>
+        <button type="button" class="btn-ghost" id="expand-all-btn">Expand all</button>
+        <label class="checkbox-row" style="font-size: 13px;"
+               title="Actions are recorded in the audit log but not sent to ZEN Master">
+            <input type="checkbox" id="global-dry-run">
+            Dry-run mode
+        </label>
+        <input type="hidden" name="dry_run" value="0" id="global-dry-run-value">
+    </div>
+</div>
+
+<nav class="status-chips" aria-label="Filter by status">
+    <button type="button" class="status-chip{% if not status_filter %} status-chip--active{% endif %}" data-status-filter="">All <span>{{ total }}</span></button>
+    {% for s, n in counts.items() if n %}
+    <button type="button" class="status-chip status-chip--{{ s }}{% if status_filter == s %} status-chip--active{% endif %}" data-status-filter="{{ s }}">
+        <span class="dot dot--{{ s }}"></span>{{ status_labels[s] }} <span>{{ n }}</span>
+    </button>
+    {% endfor %}
+</nav>
+
+{% if groups %}
+    {% if groups|length > 1 %}
+    <nav class="workspace-nav" id="workspace-nav" aria-label="Jump to account">
+        {% for account, items in groups %}
+        <a href="#section-{{ account.id }}" class="workspace-nav__chip" data-target="section-{{ account.id }}">
+            {{ account.label }} <span class="workspace-nav__chip-count">({{ items|length }})</span>
+        </a>
+        {% endfor %}
+    </nav>
+    {% endif %}
+
+    {% for account, items in groups %}
+    <section class="account-section" id="section-{{ account.id }}" data-section="{{ account.id }}">
+        <div class="account-section__header">
+            <h2 class="account-section__title">
+                <span class="account-section__chevron" aria-hidden="true">▶</span>
+                {{ account.label }}
+                <span class="account-section__count">(<span data-section-count>{{ items|length }}</span>)</span>
+            </h2>
+            <div class="account-section__actions">
+                <span id="synced-{{ account.id }}" class="account-section__synced"
+                      title="{{ account.last_sync_error or '' }}">{% if account.last_sync_error %}<span class="text-error">sync failed</span> · {% endif %}synced {{ account.last_synced_at|ago }}</span>
+                {% if current_user.is_admin %}
+                <form method="post" action="{{ url_for('admin.sync_account_route', account_id=account.id) }}" class="inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="next" value="{{ request.full_path }}">
+                    <button type="submit" class="btn-ghost account-section__action">Sync</button>
+                </form>
+                {% endif %}
+                {% if items %}
+                <label class="section-selectall">
+                    <input type="checkbox" class="section-selectall__cb" data-section="{{ account.id }}">
+                    <span>Select all</span>
+                </label>
+                {% endif %}
+            </div>
+        </div>
+        <span class="account-poll"
+              hx-get="{{ url_for('objects.poll', kind=kind, account_id=account.id, sig=sigs[account.id]) }}"
+              hx-trigger="every 30s"
+              hx-swap="none"
+              aria-hidden="true"></span>
+        <div id="changed-{{ account.id }}" class="section-changed" hidden></div>
+        <div class="account-section__body">
+            {% if items %}
+            <table class="data-table obj-table">
+                {{ cells.table_head(kind) }}
+                <tbody>
+                {% for o in items %}{{ cells.row(o, rel[o.id]) }}{% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p class="muted section-empty">No {{ many|lower }} in this account.</p>
+            {% endif %}
+        </div>
+    </section>
+    {% endfor %}
+
+    <div id="batch-bar" class="batch-bar" hidden>
+        <div class="batch-bar__count"><span id="batch-count">0</span> selected</div>
+        <div class="batch-bar__actions">
+            {% for name in ['enable', 'disable', 'mute', 'unmute'] %}
+            <button type="button" class="button button--action button--action--{{ name }}"
+                    data-batch-action="{{ name }}"
+                    {% if actions[name].confirm %}data-batch-confirm="1"{% endif %}>{{ actions[name].label }}</button>
+            {% endfor %}
+            <button type="button" class="button button--action" data-batch-refresh>Refresh</button>
+            {% if kind == 'target' %}
+            <button type="button" class="button button--action button--action--assign" id="batch-assign"
+                    {% if not passthrough_channels %}disabled title="No pass-through channels"{% endif %}>Assign to channel…</button>
+            {% endif %}
+        </div>
+        <button type="button" id="batch-clear" class="link-button">Clear selection</button>
+    </div>
+
+    {% if kind == 'target' %}
+    <div id="assign-modal" class="modal" hidden>
+        <div class="modal__backdrop"></div>
+        <form class="modal__panel" method="post" action="{{ url_for('objects.assign') }}" id="assign-form">
+            <h2 class="modal__title">Assign to a pass-through channel</h2>
+            <p class="modal__body" id="assign-body"></p>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="next" value="{{ request.full_path }}">
+            <input type="hidden" name="dry_run" value="0" class="dry-run-flag">
+            <div id="assign-ids"></div>
+            <div class="field">
+                <label for="assign-channel">Channel</label>
+                <select name="channel_id" id="assign-channel" class="input" required>
+                    {% for c in passthrough_channels %}
+                    <option value="{{ c.id }}" data-account="{{ c.account_id }}">{{ c.account.label }} · {{ c.name }} ({{ status_labels[c.status] }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="modal__actions">
+                <button type="button" class="button button--link" data-modal-cancel>Cancel</button>
+                <button type="submit" class="button button--primary">Assign</button>
+            </div>
+        </form>
+    </div>
+    {% endif %}
+
+    {% include "objects/_confirm_modal.html" %}
+{% else %}
+    <div class="card">
+        <p class="muted">
+            No ZEN accounts here yet.
+            {% if current_user.is_admin %}
+                <a href="{{ url_for('admin.new_account') }}">Add a ZEN Master account</a> to get started.
+            {% else %}
+                Ask an admin to give you access to a ZEN account.
+            {% endif %}
+        </p>
+    </div>
+{% endif %}
+{% endblock %}
+
+{% block extra_head %}
+<script src="{{ url_for('static', filename='js/sections.js') }}"></script>
+<script src="{{ url_for('static', filename='js/objects.js') }}"></script>
+{% endblock %}

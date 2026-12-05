@@ -1,0 +1,63 @@
+# =============================================================================
+# zixi-control-console — Portainer-managed stack
+# =============================================================================
+# Production stack for the homelab: the container exposes port 5000 on the
+# shared `auth-net` network only, and Caddy reaches it by service name. No
+# `ports:` publish, so nothing is exposed if Caddy is misconfigured.
+#
+# To run your own instance without Caddy, use docker-compose.local.yml.
+# -----------------------------------------------------------------------------
+
+services:
+  zixi-control-console:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    image: zixi-control-console:latest
+    container_name: zixi-control-console
+    pull_policy: never
+    environment:
+      - TZ=America/Los_Angeles
+      - SECRET_KEY=${SECRET_KEY}
+      - FERNET_KEY=${FERNET_KEY}
+      - DATABASE_URL=${DATABASE_URL:-sqlite:////app/data/zixi-control-console.db}
+      - BOOTSTRAP_ADMIN_EMAIL=${BOOTSTRAP_ADMIN_EMAIL:-admin@example.com}
+      - BOOTSTRAP_ADMIN_PASSWORD=${BOOTSTRAP_ADMIN_PASSWORD}
+      - ZEN_API_BASE=${ZEN_API_BASE:-https://api.zen.zixi.com/v2}
+      - ZEN_SYNC_INTERVAL=${ZEN_SYNC_INTERVAL:-30}
+      - ZEN_TIMEOUT=${ZEN_TIMEOUT:-15}
+      - AUTHENTIK_GATE_SECRET=${AUTHENTIK_GATE_SECRET:-}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - GUNICORN_WORKERS=${GUNICORN_WORKERS:-3}
+      - APP_VERSION=${APP_VERSION:-dev}
+    restart: unless-stopped
+    expose:
+      - "5000"
+    networks:
+      - web
+    volumes:
+      - zixi_console_data:/app/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:5000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    labels:
+      - "app=zixi-control-console"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  web:
+    external: true
+    name: auth-net
+
+volumes:
+  zixi_console_data:
+    name: zixi_console_data

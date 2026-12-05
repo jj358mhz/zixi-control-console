@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Overview{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Overview</h1>
+    <div class="page-header__controls">
+        {% if current_user.is_admin and accounts %}
+        <form method="post" action="{{ url_for('admin.sync_all') }}" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="next" value="{{ url_for('main.index') }}">
+            <button type="submit" class="btn-ghost">Sync all</button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+<div id="overview" hx-get="{{ url_for('main.overview_poll') }}" hx-trigger="every 30s" hx-swap="innerHTML">
+    {% include "main/_overview.html" %}
+</div>
+{% endblock %}

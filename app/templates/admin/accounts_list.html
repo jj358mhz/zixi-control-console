@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title_suffix %} — ZEN Accounts{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>ZEN Accounts</h1>
+    <a href="{{ url_for('admin.new_account') }}" class="button button--primary">+ Add Account</a>
+</div>
+
+{% if accounts %}
+<table class="data-table">
+    <thead>
+    <tr><th>Label</th><th>API base</th><th>API key</th><th>Objects</th><th>Last sync</th><th></th></tr>
+    </thead>
+    <tbody>
+    {% for a in accounts %}
+    <tr>
+        <td><strong>{{ a.label }}</strong>
+            {% if a.is_paused %}<span class="badge badge--paused">Paused</span>{% endif %}</td>
+        <td class="mono">{{ a.api_base }}</td>
+        <td class="mono">{{ previews[a.id] }}</td>
+        <td>{{ active[a.id].source }} sources · {{ active[a.id].channel }} channels · {{ active[a.id].target }} targets</td>
+        <td>
+            {{ a.last_synced_at|ago }}
+            {% if a.last_sync_error %}<div class="field__error">{{ a.last_sync_error }}</div>{% endif %}
+        </td>
+        <td class="actions">
+            <form method="post" action="{{ url_for('admin.test_account', account_id=a.id) }}" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="link-button">Test</button>
+            </form>
+            <form method="post" action="{{ url_for('admin.sync_account_route', account_id=a.id) }}" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="link-button"{% if a.is_paused %} disabled title="Resume this account to sync it"{% endif %}>Sync</button>
+            </form>
+            {% if a.is_paused %}
+            <form method="post" action="{{ url_for('admin.resume_account', account_id=a.id) }}" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="link-button">Resume</button>
+            </form>
+            {% else %}
+            {% set pause_prompt = "Pause ZEN account " ~ a.label ~ "? Its objects leave the console's lists and stop being synced. Nothing changes in ZEN Master." %}
+            <form method="post" action="{{ url_for('admin.pause_account', account_id=a.id) }}" class="inline"
+                  onsubmit='return confirm({{ pause_prompt|tojson }});'>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="link-button">Pause</button>
+            </form>
+            {% endif %}
+            <a href="{{ url_for('admin.edit_account', account_id=a.id) }}">Edit</a>
+            {% set delete_prompt = "Delete ZEN account " ~ a.label ~ " from the console? Nothing changes in ZEN Master." %}
+            <form method="post" action="{{ url_for('admin.delete_account', account_id=a.id) }}" class="inline"
+                  onsubmit='return confirm({{ delete_prompt|tojson }});'>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="link-button link-button--danger">Delete</button>
+            </form>
+        </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<div class="card"><p class="muted">No ZEN accounts yet. Add one to get started.</p></div>
+{% endif %}
+{% endblock %}

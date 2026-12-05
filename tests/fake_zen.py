@@ -1,0 +1,164 @@
+"""An in-memory ZEN Master, served through a fake requests.Session."""
+
+from __future__ import annotations
+
+import json as jsonlib
+import re
+from copy import deepcopy
+from typing import Any
+from urllib.parse import urlparse
+
+from app.zen.catalog import ASSIGNABLE_TARGET_SUBTYPES, TARGET_LIST_KEYS
+
+API_BASE = "https://zen.test/v2"
+API_KEY = "test-api-key"
+
+
+class FakeResponse:
+    def __init__(
+        self,
+        status_code: int,
+        body: Any = None,
+        content: bytes | None = None,
+        headers: dict | None = None,
+    ) -> None:
+        self.status_code = status_code
+        if content is not None:
+            self.content = content
+            self.text = ""
+        else:
+            self.text = jsonlib.dumps(body) if body is not None else ""
+            self.content = self.text.encode()
+        self.headers = headers or {"Content-Type": "application/json"}
+
+    def json(self) -> Any:
+        return jsonlib.loads(self.text)
+
+
+def source(id: int, name: str, status: str = "good", enabled: int = 1, **extra) -> dict:
+    return {
+        "id": id,
+        "name": name,
+        "type": "srt",
+        "generalStatus": status,
+        "is_enabled": enabled,
+        "muted": 0,
+        "activeStates": [],
+        "object_link": f"https://zen.test/sources/{id}",
+        **extra,
+    }
+
+
+def channel(
+    id: int, name: str, source_id: int | None = None, status: str = "good", **extra
+) -> dict:
+    return {
+        "id": id,
+        "name": name,
+        "generalStatus": status,
+        "is_enabled": 1,
+        "muted": 0,
+        "source_id": source_id,
+        "activeStates": [],
+        **extra,
+    }
+
+
+def target(
+    id: int, name: str, channel_id: int | None = None, status: str = "good", **extra
+) -> dict:
+    return {
+        "id": id,
+        "name": name,
+        "generalStatus": status,
+        "is_enabled": 1,
+        "muted": 0,
+        "passthrough_channel_id": channel_id,
+        "activeStates": [],
+        **extra,
+    }
+
+
+class FakeZen:
+    """State plus a request log. Tests edit the lists directly."""
+
+    def __init__(self) -> None:
+        self.sources: list[dict] = []
+        self.channels: dict[str, list[dict]] = {}
+        self.targets: dict[str, list[dict]] = {}
+        self.calls: list[tuple[str, str, Any]] = []
+        self.fail: dict[tuple[str, str], tuple[int, str]] = {}
+        self.preview = b"\xff\xd8fakejpeg"
+
+    # -- helpers --
+    def _find(self, kind: str, subtype: str, zen_id: int) -> dict | None:
+        if kind == "sources":
+            rows = self.sources
+        elif kind == "channels":
+            key = {"passthrough": "delivery", "transcoded": "adaptive"}.get(subtype, subtype)
+            rows = self.channels.get(key, [])
+        else:
+            key = {v: k for k, v in TARGET_LIST_KEYS.items()}.get(subtype, subtype)
+            rows = self.targets.get(key, [])
+        return next((r for r in rows if r["id"] == zen_id), None)
+
+    def handle(self, method: str, url: str, params=None, json=None, headers=None) -> FakeResponse:
+        path = urlparse(url).path.removeprefix(urlparse(API_BASE).path)
+        self.calls.append((method, path, json))
+        if (headers or {}).get("x-api-key") != API_KEY:
+            return FakeResponse(403, {"success": False, "message": "Invalid API key"})
+        if (method, path) in self.fail:
+            code, msg = self.fail[(method, path)]
+            return FakeResponse(code, {"success": False, "message": msg})
+        params = params or {}
+        page = int(params.get("page", 1))
+        size = int(params.get("pageSize", 10**6))
+
+        if method == "GET" and path == "/sources":
+            rows = self.sources[(page - 1) * size : page * size]
+            return FakeResponse(200, {"success": True, "result": deepcopy(rows)})
+        if method == "GET" and path in ("/channels", "/targets"):
+            groups = self.channels if path == "/channels" else self.targets
+            out = {k: deepcopy(v[(page - 1) * size : page * size]) for k, v in groups.items()}
+            return FakeResponse(200, {"success": True, "result": out})
+        if method == "PUT" and path == "/targets/assignToChannel":
+            ch = json["passthrough_channel_id"]
+            for subtype, key in ASSIGNABLE_TARGET_SUBTYPES.items():
+                for tid in json.get(key, []):
+                    row = self._find("targets", subtype, tid)
+                    if row is None:
+                        return FakeResponse(404, {"success": False, "message": "No target"})
+                    row["passthrough_channel_id"] = ch
+            return FakeResponse(200, {"success": True, "result": {}})
+        m = re.fullmatch(r"/sources/(\d+)/preview\.jpg", path)
+        if m:
+            return FakeResponse(200, content=self.preview, headers={"Content-Type": "image/jpeg"})
+        m = re.fullmatch(r"/(sources)/(\d+)|/(channels|targets)/(\w+)/(\d+)", path)
+        if m:
+            if m.group(1):
+                kind, subtype, zen_id = "sources", "", int(m.group(2))
+            else:
+                kind, subtype, zen_id = m.group(3), m.group(4), int(m.group(5))
+            row = self._find(kind, subtype, zen_id)
+            if row is None:
+                return FakeResponse(404, {"success": False, "message": "Not found"})
+            if method == "PUT":
+                for k, v in json.items():
+                    row[k] = int(v) if isinstance(v, bool) else v
+                if "is_enabled" in json:
+                    row["generalStatus"] = "good" if json["is_enabled"] else "disabled"
+                if "muted" in json:
+                    row["active_mute"] = bool(json["muted"])
+            return FakeResponse(200, {"success": True, "result": deepcopy(row)})
+        return FakeResponse(404, {"success": False, "message": f"No route {method} {path}"})
+
+
+class FakeSession:
+    def __init__(self, zen: FakeZen) -> None:
+        self.zen = zen
+
+    def request(self, method, url, params=None, json=None, headers=None, timeout=None):
+        return self.zen.handle(method, url, params=params, json=json, headers=headers)
+
+    def get(self, url, headers=None, timeout=None):
+        return self.zen.handle("GET", url, headers=headers)

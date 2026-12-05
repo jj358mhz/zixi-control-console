@@ -1,0 +1,27 @@
+# =============================================================================
+# zixi-control-console — local self-hosted overlay
+# =============================================================================
+# For running your own instance: no dependency on the `auth-net` external
+# network or a Caddy reverse proxy. Builds the production image and publishes
+# it directly on a host port.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+#   curl http://localhost:5052/health
+#
+# Every compose command for this instance needs both -f flags (stop, down,
+# logs too); without them Compose uses the production file, which publishes
+# no port and needs the external auth-net network.
+# -----------------------------------------------------------------------------
+
+services:
+  zixi-control-console:
+    image: zixi-control-console:local
+    ports:
+      - "${WEB_PORT:-5052}:5000"
+
+networks:
+  web:
+    external: false
+    driver: bridge
+    name: zixi-control-console_local

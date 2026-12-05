@@ -1,0 +1,53 @@
+"""WTForms for the admin UI."""
+
+from __future__ import annotations
+
+from flask_wtf import FlaskForm
+from wtforms import BooleanField, PasswordField, SelectMultipleField, StringField, SubmitField
+from wtforms.validators import URL, DataRequired, Email, Length, Optional
+from wtforms.widgets import CheckboxInput, ListWidget
+
+
+class ZenAccountForm(FlaskForm):
+    label = StringField(
+        "Label",
+        validators=[DataRequired(), Length(max=100)],
+        description="How this ZEN Master account is named in the console (e.g. 'Production').",
+    )
+    api_base = StringField(
+        "API base URL",
+        validators=[DataRequired(), URL(require_tld=False), Length(max=255)],
+        description="Usually https://api.zen.zixi.com/v2.",
+    )
+    api_key = PasswordField(
+        "API key",
+        validators=[Optional(), Length(max=500)],
+        description="Create one in ZEN Master under Settings → API Keys. Its role and tags "
+        "decide what the console can see and change. Required when adding an account; "
+        "leave blank on edit to keep the current key.",
+        render_kw={"autocomplete": "off"},
+    )
+    submit = SubmitField("Save")
+
+
+class UserForm(FlaskForm):
+    email = StringField("Email", validators=[DataRequired(), Email(), Length(max=255)])
+    password = PasswordField(
+        "Password",
+        validators=[Optional(), Length(min=8, max=255)],
+        description="At least 8 characters. Leave blank on edit to keep the current password.",
+        render_kw={"autocomplete": "new-password"},
+    )
+    is_admin = BooleanField("Admin")
+    is_active = BooleanField("Active", default=True)
+    submit = SubmitField("Save")
+
+
+class MultiCheckboxField(SelectMultipleField):
+    widget = ListWidget(prefix_label=False)
+    option_widget = CheckboxInput()
+
+
+class UserAccountsForm(FlaskForm):
+    account_ids = MultiCheckboxField("ZEN accounts", coerce=int)
+    submit = SubmitField("Save")

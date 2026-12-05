@@ -1,0 +1,8 @@
+{% import "objects/_cells.html" as cells with context %}
+{% for o in objects %}{{ cells.oob(o, rel[o.id]) }}{% endfor %}
+<div id="changed-{{ account.id }}" class="section-changed" hx-swap-oob="true"{% if not changed %} hidden{% endif %}>
+    {{ kind_labels[kind].many }} were added or removed in ZEN Master.
+    <a href="">Reload</a>
+</div>
+<span id="synced-{{ account.id }}" class="account-section__synced" hx-swap-oob="true"
+      title="{{ account.last_sync_error or '' }}">{% if account.last_sync_error %}<span class="text-error">sync failed</span> · {% endif %}synced {{ account.last_synced_at|ago }}</span>

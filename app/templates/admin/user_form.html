@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title_suffix %}{% if mode == 'new' %} — Add User{% else %} — Edit {{ user.email }}{% endif %}{% endblock %}
+
+{% block content %}
+<div class="card card--narrow">
+    <h1>{% if mode == 'new' %}Add User{% else %}Edit User{% endif %}</h1>
+    <form method="post" novalidate>
+        {{ form.hidden_tag() }}
+        {% for field in [form.email, form.password] %}
+        <div class="field">
+            {{ field.label }}
+            {{ field(class="input") }}
+            {% if field.description %}<p class="field__help">{{ field.description }}</p>{% endif %}
+            {% for err in field.errors %}<p class="field__error">{{ err }}</p>{% endfor %}
+        </div>
+        {% endfor %}
+        <div class="field field--inline">{{ form.is_admin() }} {{ form.is_admin.label }}</div>
+        <p class="field__help">Admins see every ZEN account and manage accounts and users.</p>
+        <div class="field field--inline">{{ form.is_active() }} {{ form.is_active.label }}</div>
+        <div class="form-actions">
+            {{ form.submit(class="button button--primary") }}
+            <a href="{{ url_for('admin.list_users') }}" class="button button--link">Cancel</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

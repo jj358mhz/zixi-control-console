@@ -1,0 +1,25 @@
+services:
+  zixi-control-console:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: zixi-control-console:dev
+    ports:
+      - "${WEB_PORT:-5052}:5000"
+    environment:
+      FLASK_ENV: development
+      FLASK_DEBUG: "1"
+      LOG_LEVEL: debug
+    volumes:
+      - ./app:/app/app
+      - ./migrations:/app/migrations
+    entrypoint: []
+    # Replaces entrypoint.sh, so run its migrations here too. A failed migration
+    # stops startup rather than serving pages against an old schema.
+    command: ["sh", "-c", "alembic upgrade head && exec flask --app app run --host=0.0.0.0 --port=5000 --debug"]
+
+networks:
+  web:
+    external: false
+    driver: bridge
+    name: zixi-control-console_web

@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% import "objects/_cells.html" as cells with context %}
+{% block title_suffix %} — {{ obj.name }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="page-header__meta">
+            <a href="{{ url_for('objects.' ~ obj.kind ~ 's') }}">{{ kind_labels[obj.kind].many }}</a>
+            · {{ obj.account.label }}
+        </div>
+        <h1>{{ obj.name }}</h1>
+    </div>
+    <div class="page-header__controls">
+        <label class="checkbox-row" style="font-size: 13px;"
+               title="Actions are recorded in the audit log but not sent to ZEN Master">
+            <input type="checkbox" id="global-dry-run">
+            Dry-run mode
+        </label>
+        <input type="hidden" name="dry_run" value="0" id="global-dry-run-value">
+    </div>
+</div>
+
+<div class="detail-grid">
+    <div class="card detail-card">
+        {% if obj.kind == 'source' %}
+        <img class="detail-thumb" alt="Preview of {{ obj.name }}"
+             src="{{ url_for('objects.preview', object_id=obj.id) }}"
+             onerror="this.classList.add('obj-thumb--none')">
+        {% endif %}
+        <table class="data-table obj-table">
+            {{ cells.table_head(obj.kind, selectable=false) }}
+            <tbody>{{ cells.row(obj, rel[obj.id], selectable=false, with_thumb=false) }}</tbody>
+        </table>
+        <dl class="detail-facts">
+            <dt>Type</dt><dd>{{ obj.kind_label }} · {{ obj.subtype_label }}</dd>
+            <dt>ZEN ID</dt><dd class="mono">{{ obj.zen_id }}</dd>
+            <dt>Enabled</dt><dd>{{ 'Yes' if obj.is_enabled else 'No' }}</dd>
+            <dt>Notifications</dt><dd>{{ 'Muted' if obj.muted else 'On' }}</dd>
+            <dt>Updated in ZEN</dt><dd class="mono">{{ obj.zen_updated_at or '—' }}</dd>
+            <dt>Last seen</dt><dd>{{ obj.last_seen_at|ago }}</dd>
+        </dl>
+        {% if obj.alerts %}
+        <h3>Active alerts</h3>
+        <ul class="alert-list">
+            {% for a in obj.alerts %}
+            <li class="alert-line alert-line--{{ a.type }}"><strong>{{ a.short_message or a.code }}</strong>
+                {% if a.message and a.message != a.short_message %}<div class="muted">{{ a.message }}</div>{% endif %}
+                {% if a.code %}<span class="mono muted">{{ a.code }}</span>{% endif %}</li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+    </div>
+</div>
+
+{% for title, items in related %}
+<section class="detail-related">
+    <h2>{{ title }} <span class="muted">({{ items|length }})</span></h2>
+    {% if items %}
+    <table class="data-table obj-table">
+        {{ cells.table_head(items[0].kind, selectable=false) }}
+        <tbody>{% for o in items %}{{ cells.row(o, rel[o.id], selectable=false) }}{% endfor %}</tbody>
+    </table>
+    {% else %}
+    <p class="muted">None.</p>
+    {% endif %}
+</section>
+{% endfor %}
+
+{% include "objects/_confirm_modal.html" %}
+{% endblock %}
+
+{% block extra_head %}
+<script src="{{ url_for('static', filename='js/objects.js') }}"></script>
+{% endblock %}

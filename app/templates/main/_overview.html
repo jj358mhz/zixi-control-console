@@ -1,0 +1,74 @@
+{% if accounts %}
+<div class="overview-grid">
+    {% for a in accounts %}
+    <section class="card overview-card">
+        <header class="overview-card__header">
+            <h2>{{ a.label }}</h2>
+            <span class="account-section__synced" title="{{ a.last_sync_error or '' }}">
+                {% if a.last_sync_error %}<span class="text-error">sync failed</span> · {% endif %}synced {{ a.last_synced_at|ago }}
+            </span>
+        </header>
+        <table class="overview-table">
+            {% for kind in ['source', 'channel', 'target'] %}
+            {% set c = counts[a.id][kind] %}
+            {% set total = c.values()|sum %}
+            <tr>
+                <th><a href="{{ url_for('objects.' ~ kind ~ 's') }}#section-{{ a.id }}">{{ kind_labels[kind].many }}</a></th>
+                <td class="overview-table__total">{{ total }}</td>
+                <td>
+                    <div class="status-bar" role="img"
+                         aria-label="{% for s, n in c.items() if n %}{{ n }} {{ status_labels[s] }}{% if not loop.last %}, {% endif %}{% endfor %}">
+                        {% for s, n in c.items() if n %}
+                        <a class="status-bar__seg status-bar__seg--{{ s }}" style="flex: {{ n }}"
+                           href="{{ url_for('objects.' ~ kind ~ 's', status=s) }}#section-{{ a.id }}"
+                           title="{{ n }} {{ status_labels[s] }}"></a>
+                        {% endfor %}
+                    </div>
+                </td>
+                <td class="overview-table__counts">
+                    {% for s in ['bad', 'warning', 'pending', 'disabled'] if c[s] %}
+                    <a href="{{ url_for('objects.' ~ kind ~ 's', status=s) }}#section-{{ a.id }}" class="count count--{{ s }}">{{ c[s] }} {{ status_labels[s]|lower }}</a>
+                    {% endfor %}
+                </td>
+            </tr>
+            {% endfor %}
+        </table>
+    </section>
+    {% endfor %}
+</div>
+
+<section class="problems">
+    <h2>Needs attention <span class="muted">({{ problems|length }})</span></h2>
+    {% if problems %}
+    <table class="data-table">
+        <thead><tr><th>Status</th><th>Object</th><th>Account</th><th>Alerts</th></tr></thead>
+        <tbody>
+        {% for o in problems[:100] %}
+        <tr{% if o.muted %} class="row--muted"{% endif %}>
+            <td><span class="badge badge--status badge--status--{{ o.status }}">{{ status_labels[o.status] }}</span>
+                {% if o.muted %}<span class="badge badge--muted">Muted</span>{% endif %}</td>
+            <td><a href="{{ url_for('objects.detail', object_id=o.id) }}">{{ o.name }}</a>
+                <div class="obj-name__meta">{{ o.kind_label }} · {{ o.subtype_label }}</div></td>
+            <td>{{ o.account.label }}</td>
+            <td>{% for al in o.alerts[:2] %}<div class="alert-line alert-line--{{ al.type }}">{{ al.short_message or al.code }}</div>{% endfor %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% if problems|length > 100 %}<p class="muted">Showing the first 100.</p>{% endif %}
+    {% else %}
+    <div class="card"><p class="muted">Nothing is bad or warning. 🎉</p></div>
+    {% endif %}
+</section>
+{% else %}
+<div class="card">
+    <p class="muted">
+        No ZEN accounts here yet.
+        {% if current_user.is_admin %}
+            <a href="{{ url_for('admin.new_account') }}">Add a ZEN Master account</a> to get started.
+        {% else %}
+            Ask an admin to give you access to a ZEN account.
+        {% endif %}
+    </p>
+</div>
+{% endif %}

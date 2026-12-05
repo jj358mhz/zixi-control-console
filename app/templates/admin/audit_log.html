@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Audit Log{% endblock %}
+{% block content %}
+<div class="page-header"><h1>Audit Log</h1></div>
+<nav class="tabs">
+    <a class="tab{% if tab == 'control' %} tab--active{% endif %}" href="{{ url_for('admin.audit_log', tab='control') }}">Actions</a>
+    <a class="tab{% if tab == 'admin' %} tab--active{% endif %}" href="{{ url_for('admin.audit_log', tab='admin') }}">Admin Activity</a>
+</nav>
+<form method="get" class="filter-bar">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <div class="filter-field">
+        <input type="search" name="q" class="input" value="{{ q }}" placeholder="Search…" aria-label="Search">
+    </div>
+    <div class="filter-actions"><button type="submit" class="button">Filter</button></div>
+</form>
+{% if tab == 'admin' %}
+    {% if events %}
+    <table class="data-table">
+        <thead><tr><th>When (UTC)</th><th>Actor</th><th>Category</th><th>Action</th><th>Summary</th></tr></thead>
+        <tbody>
+        {% for e in events %}
+        <tr>
+            <td class="mono">{{ e.timestamp.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+            <td>{{ e.actor.email if e.actor else '—' }}</td>
+            <td>{{ e.category }}</td>
+            <td>{{ e.action }}</td>
+            <td>{{ e.summary }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% else %}<div class="card"><p class="muted">Nothing yet.</p></div>{% endif %}
+{% else %}
+    {% set show_user = true %}
+    {% include "main/_audit_table.html" %}
+{% endif %}
+{% endblock %}

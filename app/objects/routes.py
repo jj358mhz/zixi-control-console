@@ -1,0 +1,289 @@
+"""Sources, channels and targets: list pages, detail pages, HTMX actions."""
+
+from __future__ import annotations
+
+import hashlib
+import time
+from itertools import groupby
+
+from flask import (
+    Blueprint,
+    Response,
+    abort,
+    flash,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
+from flask_login import current_user, login_required
+
+from app.models import ZenAccount, ZenObject, db
+from app.objects.service import (
+    ACTIONS,
+    AccessDenied,
+    assign_targets_to_channel,
+    can_access,
+    channel_of,
+    channels_using,
+    objects_query,
+    perform_action,
+    refresh_object,
+    related_index,
+    sources_of,
+    targets_of,
+    visible_accounts,
+)
+from app.zen.catalog import CHANNEL, KIND_LABELS, SOURCE, STATUSES, TARGET
+from app.zen.client import ZenAPIError
+from app.zen.sync import client_for, sync_account, sync_if_stale
+
+bp = Blueprint("objects", __name__)
+
+# Thumbnail cache per worker: {object id: (content, content_type, fetched_at)}.
+# Collapses repeat fetches when several viewers load the same source.
+_PREVIEW_CACHE: dict[int, tuple[bytes, str, float]] = {}
+_PREVIEW_TTL_SECONDS = 10
+
+_STATUS_RANK = {s: i for i, s in enumerate(STATUSES)}
+
+
+def _sort_key(o: ZenObject):
+    return (_STATUS_RANK.get(o.status, 99), o.name.lower(), o.zen_id)
+
+
+def section_sig(objects: list[ZenObject]) -> str:
+    """Changes when an object joins or leaves a section, so polls can say so."""
+    ids = ",".join(str(i) for i in sorted(o.id for o in objects))
+    return hashlib.md5(ids.encode()).hexdigest()[:12]
+
+
+def _get_object(object_id: int) -> ZenObject:
+    obj = db.session.get(ZenObject, object_id)
+    if obj is None or not can_access(current_user, obj.account):
+        abort(404)
+    return obj
+
+
+def _context_for(objects: list[ZenObject]) -> dict:
+    """Everything the row templates need to resolve links between objects."""
+    everything = objects_query(current_user).all()
+    index = related_index(everything)
+    channels = [o for o in everything if o.kind == CHANNEL]
+    targets = [o for o in everything if o.kind == TARGET]
+    rel: dict[int, dict] = {}
+    for o in objects:
+        if o.kind == SOURCE:
+            rel[o.id] = {"channels": channels_using(o, channels)}
+        elif o.kind == CHANNEL:
+            rel[o.id] = {
+                "sources": sources_of(o, index),
+                "targets": targets_of(o, targets, index),
+            }
+        else:
+            rel[o.id] = {"channel": channel_of(o, index)}
+    return {"rel": rel}
+
+
+def _sync_never_synced(accounts: list[ZenAccount]) -> None:
+    """First visit after adding an account: fetch before rendering."""
+    for account in accounts:
+        if account.last_synced_at is None:
+            sync_account(account)
+
+
+def _list_page(kind: str):
+    accounts = visible_accounts(current_user)
+    _sync_never_synced(accounts)
+    objects = sorted(
+        objects_query(current_user, kind).all(),
+        key=lambda o: (o.account.label, *_sort_key(o)),
+    )
+    groups = [
+        (account, list(items)) for account, items in groupby(objects, key=lambda o: o.account)
+    ]
+    # Accounts with nothing of this kind still get a section, so the poll
+    # can announce objects that appear later.
+    present = {a.id for a, _ in groups}
+    groups += [(a, []) for a in accounts if a.id not in present]
+    groups.sort(key=lambda g: g[0].label)
+
+    counts = {s: 0 for s in STATUSES}
+    for o in objects:
+        counts[o.status] = counts.get(o.status, 0) + 1
+
+    passthrough_channels = []
+    if kind == TARGET:
+        passthrough_channels = sorted(
+            objects_query(current_user, CHANNEL).filter(ZenObject.subtype == "passthrough"),
+            key=lambda c: (c.account.label, c.name.lower()),
+        )
+
+    return render_template(
+        "objects/list.html",
+        kind=kind,
+        groups=groups,
+        sigs={a.id: section_sig(items) for a, items in groups},
+        total=len(objects),
+        counts=counts,
+        actions=ACTIONS,
+        passthrough_channels=passthrough_channels,
+        query=request.args.get("q", ""),
+        status_filter=request.args.get("status", ""),
+        **_context_for(objects),
+    )
+
+
+@bp.route("/sources")
+@login_required
+def sources():
+    return _list_page(SOURCE)
+
+
+@bp.route("/channels")
+@login_required
+def channels():
+    return _list_page(CHANNEL)
+
+
+@bp.route("/targets")
+@login_required
+def targets():
+    return _list_page(TARGET)
+
+
+@bp.route("/objects/<int:object_id>")
+@login_required
+def detail(object_id: int):
+    obj = _get_object(object_id)
+    everything = objects_query(current_user).all()
+    index = related_index(everything)
+    channels = [o for o in everything if o.kind == CHANNEL]
+    targets_all = [o for o in everything if o.kind == TARGET]
+
+    related: list[tuple[str, list[ZenObject]]] = []
+    if obj.kind == SOURCE:
+        related.append(("Channels using this source", channels_using(obj, channels)))
+    elif obj.kind == CHANNEL:
+        related.append(("Sources", sources_of(obj, index)))
+        related.append(("Targets", sorted(targets_of(obj, targets_all, index), key=_sort_key)))
+    else:
+        ch = channel_of(obj, index)
+        related.append(("Channel", [ch] if ch else []))
+        if ch is not None:
+            related.append(("Channel sources", sources_of(ch, index)))
+
+    shown = [obj] + [o for _, items in related for o in items]
+    return render_template(
+        "objects/detail.html",
+        obj=obj,
+        related=related,
+        actions=ACTIONS,
+        **_context_for(shown),
+    )
+
+
+# ---- HTMX endpoints -----------------------------------------------------------
+
+
+def _cells_response(objects: list[ZenObject], outcomes: dict | None = None):
+    return render_template(
+        "objects/_oob_cells.html",
+        objects=objects,
+        outcomes=outcomes or {},
+        actions=ACTIONS,
+        **_context_for(objects),
+    )
+
+
+@bp.route("/objects/<int:object_id>/action", methods=["POST"])
+@login_required
+def action(object_id: int):
+    obj = _get_object(object_id)
+    name = request.form.get("action", "")
+    if name not in ACTIONS:
+        abort(400)
+    dry_run = request.form.get("dry_run") == "1"
+    try:
+        outcome = perform_action(current_user, obj, name, dry_run=dry_run)
+    except AccessDenied:
+        abort(403)
+    return _cells_response([obj], {obj.id: outcome})
+
+
+@bp.route("/objects/<int:object_id>/refresh", methods=["POST"])
+@login_required
+def refresh(object_id: int):
+    obj = _get_object(object_id)
+    try:
+        outcome = refresh_object(current_user, obj)
+    except AccessDenied:
+        abort(403)
+    return _cells_response([obj], {obj.id: outcome})
+
+
+@bp.route("/objects/poll/<kind>/<int:account_id>")
+@login_required
+def poll(kind: str, account_id: int):
+    """Sync the account if it's due, then send fresh cells for its rows."""
+    if kind not in KIND_LABELS:
+        abort(404)
+    account = db.session.get(ZenAccount, account_id)
+    if account is None or not can_access(current_user, account):
+        abort(404)
+    sync_if_stale(account)
+    objects = objects_query(current_user, kind).filter(ZenObject.account_id == account.id).all()
+    changed = request.args.get("sig") not in (None, section_sig(objects))
+    return render_template(
+        "objects/_poll.html",
+        objects=objects,
+        outcomes={},
+        actions=ACTIONS,
+        account=account,
+        kind=kind,
+        changed=changed,
+        **_context_for(objects),
+    )
+
+
+@bp.route("/objects/<int:object_id>/preview.jpg")
+@login_required
+def preview(object_id: int):
+    obj = _get_object(object_id)
+    if obj.kind != SOURCE:
+        abort(404)
+    cached = _PREVIEW_CACHE.get(obj.id)
+    if cached and time.monotonic() - cached[2] < _PREVIEW_TTL_SECONDS:
+        content, content_type = cached[0], cached[1]
+    else:
+        try:
+            content, content_type = client_for(obj.account).source_preview(obj.zen_id)
+        except ZenAPIError:
+            abort(404)
+        _PREVIEW_CACHE[obj.id] = (content, content_type, time.monotonic())
+    resp = Response(content, mimetype=content_type)
+    resp.headers["Cache-Control"] = f"private, max-age={_PREVIEW_TTL_SECONDS}"
+    return resp
+
+
+@bp.route("/targets/assign", methods=["POST"])
+@login_required
+def assign():
+    """Assign the selected targets to a pass-through channel."""
+    channel = _get_object(request.form.get("channel_id", type=int) or 0)
+    ids = [int(i) for i in request.form.getlist("target_ids") if i.isdigit()]
+    targets = [_get_object(i) for i in ids]
+    back = request.form.get("next") or url_for("objects.targets")
+    if not back.startswith("/"):
+        back = url_for("objects.targets")
+    if not targets:
+        flash("Select at least one target.", "error")
+        return redirect(back)
+    try:
+        outcome = assign_targets_to_channel(
+            current_user, targets, channel, dry_run=request.form.get("dry_run") == "1"
+        )
+    except AccessDenied:
+        abort(403)
+    flash(outcome.message, "success" if outcome.ok else "error")
+    return redirect(back)

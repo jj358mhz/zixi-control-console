@@ -1,0 +1,210 @@
+"""A thin client for the ZEN Master REST API.
+
+Every call carries the account's key in `x-api-key`. Replies come wrapped as
+{"success": true, "result": ...}; failures as {"success": false, "message": ...}
+with a 4xx/5xx status. Callers get the unwrapped result or a ZenAPIError.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import requests
+
+from app.zen.catalog import (
+    ASSIGNABLE_TARGET_SUBTYPES,
+    CHANNEL_LIST_KEYS,
+    TARGET_LIST_KEYS,
+    object_path,
+)
+
+# Rows asked for per page, and a ceiling on pages so a server that ignores
+# paging can't loop us forever.
+PAGE_SIZE = 200
+MAX_PAGES = 50
+
+
+class ZenAPIError(RuntimeError):
+    """A call to ZEN Master failed: HTTP error, bad JSON, or success=false."""
+
+    def __init__(self, message: str, status_code: int | None = None, body: str = "") -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.body = body
+
+
+@dataclass
+class ZenResponse:
+    status_code: int
+    result: Any
+    text: str
+
+
+class ZenClient:
+    def __init__(
+        self,
+        api_base: str,
+        api_key: str,
+        timeout: float = 15,
+        session: requests.Session | None = None,
+    ) -> None:
+        self.api_base = api_base.rstrip("/")
+        self.api_key = api_key
+        self.timeout = timeout
+        self.session = session or requests.Session()
+
+    # ---- transport --------------------------------------------------------
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        json: Any = None,
+    ) -> ZenResponse:
+        url = f"{self.api_base}{path}"
+        try:
+            resp = self.session.request(
+                method,
+                url,
+                params=params,
+                json=json,
+                headers={"x-api-key": self.api_key, "Accept": "application/json"},
+                timeout=self.timeout,
+            )
+        except requests.RequestException as e:
+            raise ZenAPIError(f"Could not reach ZEN Master: {e}") from e
+
+        text = resp.text or ""
+        try:
+            body = resp.json() if text else None
+        except ValueError:
+            body = None
+
+        if resp.status_code >= 400:
+            message = body.get("message") if isinstance(body, dict) else None
+            raise ZenAPIError(
+                message or f"ZEN Master answered HTTP {resp.status_code}",
+                status_code=resp.status_code,
+                body=text,
+            )
+        if body is None:
+            raise ZenAPIError(
+                "ZEN Master answered with something that isn't JSON",
+                status_code=resp.status_code,
+                body=text,
+            )
+        if isinstance(body, dict) and body.get("success") is False:
+            raise ZenAPIError(
+                body.get("message") or "ZEN Master reported a failure",
+                status_code=resp.status_code,
+                body=text,
+            )
+        result = body.get("result", body) if isinstance(body, dict) else body
+        return ZenResponse(status_code=resp.status_code, result=result, text=text)
+
+    def get(self, path: str, **params: Any) -> Any:
+        return self.request("GET", path, params=params or None).result
+
+    # ---- listing ----------------------------------------------------------
+
+    def _paged_list(self, path: str) -> list[dict[str, Any]]:
+        """GET a list endpoint page by page until a short page comes back."""
+        rows: list[dict[str, Any]] = []
+        seen: set[Any] = set()
+        for page in range(1, MAX_PAGES + 1):
+            result = self.get(path, page=page, pageSize=PAGE_SIZE)
+            if not isinstance(result, list):
+                raise ZenAPIError(f"Expected a list from {path}")
+            new = [r for r in result if isinstance(r, dict) and r.get("id") not in seen]
+            seen.update(r.get("id") for r in new)
+            rows.extend(new)
+            # A short page is the last; a page of nothing new means the
+            # server ignores paging and keeps sending the same rows.
+            if len(result) < PAGE_SIZE or not new:
+                break
+        return rows
+
+    def _paged_groups(self, path: str, keys: dict[str, str]) -> dict[str, list[dict[str, Any]]]:
+        """GET a grouped list ({"srt": [...], "rist": [...]}) page by page.
+
+        Returns rows by path subtype. Keys the console doesn't know are dropped.
+        """
+        groups: dict[str, list[dict[str, Any]]] = {}
+        seen: set[tuple[str, Any]] = set()
+        for page in range(1, MAX_PAGES + 1):
+            result = self.get(path, page=page, pageSize=PAGE_SIZE)
+            if not isinstance(result, dict):
+                raise ZenAPIError(f"Expected grouped lists from {path}")
+            full_page = False
+            got_new = False
+            for key, rows in result.items():
+                if key not in keys or not isinstance(rows, list):
+                    continue
+                full_page = full_page or len(rows) >= PAGE_SIZE
+                for row in rows:
+                    if not isinstance(row, dict):
+                        continue
+                    marker = (key, row.get("id"))
+                    if marker in seen:
+                        continue
+                    seen.add(marker)
+                    got_new = True
+                    groups.setdefault(key, []).append(row)
+            if not full_page or not got_new:
+                break
+        return groups
+
+    def list_sources(self) -> list[dict[str, Any]]:
+        return self._paged_list("/sources")
+
+    def list_channels(self) -> dict[str, list[dict[str, Any]]]:
+        """Channels by list key (adaptive, delivery, failover, ...)."""
+        return self._paged_groups("/channels", CHANNEL_LIST_KEYS)
+
+    def list_targets(self) -> dict[str, list[dict[str, Any]]]:
+        """Targets by list key (srt, rist, publishing_target, ...)."""
+        return self._paged_groups("/targets", TARGET_LIST_KEYS)
+
+    # ---- single objects ---------------------------------------------------
+
+    def get_object(self, kind: str, subtype: str, zen_id: int) -> dict[str, Any]:
+        result = self.get(object_path(kind, subtype, zen_id))
+        if not isinstance(result, dict):
+            raise ZenAPIError("Expected an object")
+        return result
+
+    def update_object(
+        self, kind: str, subtype: str, zen_id: int, changes: dict[str, Any]
+    ) -> ZenResponse:
+        return self.request("PUT", object_path(kind, subtype, zen_id), json=changes)
+
+    def assign_targets(
+        self, channel_id: int, targets_by_subtype: dict[str, list[int]]
+    ) -> ZenResponse:
+        """PUT /targets/assignToChannel: move targets to a pass-through channel."""
+        body: dict[str, Any] = {"passthrough_channel_id": channel_id}
+        for subtype, ids in targets_by_subtype.items():
+            key = ASSIGNABLE_TARGET_SUBTYPES.get(subtype)
+            if key is None:
+                raise ZenAPIError(f"{subtype} targets can't be assigned to a channel")
+            body[key] = list(ids)
+        return self.request("PUT", "/targets/assignToChannel", json=body)
+
+    def source_preview(self, zen_id: int) -> tuple[bytes, str]:
+        """The source's preview thumbnail as (bytes, content type)."""
+        url = f"{self.api_base}/sources/{zen_id}/preview.jpg"
+        try:
+            resp = self.session.get(url, headers={"x-api-key": self.api_key}, timeout=self.timeout)
+        except requests.RequestException as e:
+            raise ZenAPIError(f"Could not reach ZEN Master: {e}") from e
+        if resp.status_code != 200 or not resp.content:
+            raise ZenAPIError("No preview", status_code=resp.status_code)
+        return resp.content, resp.headers.get("Content-Type", "image/jpeg")
+
+    def ping(self) -> int:
+        """Cheapest authenticated call; returns how many sources one page holds."""
+        result = self.get("/sources", page=1, pageSize=1)
+        return len(result) if isinstance(result, list) else 0

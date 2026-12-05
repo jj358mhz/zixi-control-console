@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Users{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Users</h1>
+    <a href="{{ url_for('admin.new_user') }}" class="button button--primary">+ Add User</a>
+</div>
+<table class="data-table">
+    <thead><tr><th>Email</th><th>Role</th><th>Status</th><th>ZEN accounts</th><th>Created</th><th></th></tr></thead>
+    <tbody>
+    {% for u in users %}
+    <tr>
+        <td><strong>{{ u.email }}</strong></td>
+        <td>{% if u.is_admin %}<span class="badge badge--admin">admin</span>{% else %}user{% endif %}</td>
+        <td>{% if u.is_active %}<span class="badge badge--active">active</span>{% else %}<span class="muted">inactive</span>{% endif %}</td>
+        <td>{% if u.is_admin %}<span class="muted">all</span>{% else %}{{ u.accounts|map(attribute='label')|join(', ') or '—' }}{% endif %}</td>
+        <td>{{ u.created_at.strftime('%Y-%m-%d') }}</td>
+        <td class="actions">
+            {% if not u.is_admin %}<a href="{{ url_for('admin.user_accounts', user_id=u.id) }}">Accounts</a>{% endif %}
+            <a href="{{ url_for('admin.edit_user', user_id=u.id) }}">Edit</a>
+            {% if u.id != current_user.id %}
+            <form method="post" action="{{ url_for('admin.delete_user', user_id=u.id) }}" class="inline"
+                  onsubmit='return confirm({{ ("Delete user " ~ u.email ~ "?")|tojson }});'>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="link-button link-button--danger">Delete</button>
+            </form>
+            {% endif %}
+        </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

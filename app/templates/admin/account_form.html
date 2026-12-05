@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title_suffix %}{% if mode == 'new' %} — Add ZEN Account{% else %} — Edit {{ account.label }}{% endif %}{% endblock %}
+
+{% block content %}
+<div class="card card--narrow">
+    <h1>{% if mode == 'new' %}Add ZEN Account{% else %}Edit ZEN Account{% endif %}</h1>
+    <form method="post" novalidate>
+        {{ form.hidden_tag() }}
+        {% for field in [form.label, form.api_base, form.api_key] %}
+        <div class="field">
+            {{ field.label }}
+            {% if field.name == 'api_key' %}
+                {{ field(class="input", placeholder=('required' if mode == 'new' else '(unchanged)')) }}
+            {% else %}
+                {{ field(class="input") }}
+            {% endif %}
+            {% if field.description %}<p class="field__help">{{ field.description }}</p>{% endif %}
+            {% for err in field.errors %}<p class="field__error">{{ err }}</p>{% endfor %}
+        </div>
+        {% endfor %}
+        <div class="form-actions">
+            {{ form.submit(class="button button--primary") }}
+            <a href="{{ url_for('admin.list_accounts') }}" class="button button--link">Cancel</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

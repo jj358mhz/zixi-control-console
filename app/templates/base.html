@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Zixi Control Console{% block title_suffix %}{% endblock %}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@700&display=swap">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <meta name="theme-color" content="#2f8cff">
+    <script src="https://unpkg.com/htmx.org@2.0.3"
+            integrity="sha384-0895/pl2MU10Hqc6jd4RvrthNlDiE9U1tWmX7WRESftEDRosgxNsQG/Ze9YMRzHq"
+            crossorigin="anonymous"></script>
+    {% block extra_head %}{% endblock %}
+</head>
+<body hx-headers='{"X-CSRFToken": "{{ csrf_token() }}"}'>
+<header class="site-header">
+    <div class="site-header__inner">
+        <div class="site-header__brand-group">
+            <a class="site-header__brand" href="{{ url_for('main.index') }}">Zixi Control Console</a>
+            <a class="site-header__version"
+               href="https://github.com/jj358mhz/zixi-control-console/releases"
+               target="_blank" rel="noopener noreferrer"
+               title="View releases on GitHub">{{ app_version }}</a>
+        </div>
+        <nav class="site-header__nav">
+            {% if current_user.is_authenticated %}
+            {% set ep = request.endpoint or '' %}
+            <a href="{{ url_for('main.index') }}" class="site-header__link{% if ep == 'main.index' %} site-header__link--active{% endif %}">Overview</a>
+            <a href="{{ url_for('objects.sources') }}" class="site-header__link{% if ep == 'objects.sources' %} site-header__link--active{% endif %}">Sources</a>
+            <a href="{{ url_for('objects.channels') }}" class="site-header__link{% if ep == 'objects.channels' %} site-header__link--active{% endif %}">Channels</a>
+            <a href="{{ url_for('objects.targets') }}" class="site-header__link{% if ep == 'objects.targets' %} site-header__link--active{% endif %}">Targets</a>
+            <a href="{{ url_for('main.history') }}" class="site-header__link{% if ep == 'main.history' %} site-header__link--active{% endif %}">My History</a>
+            {% if current_user.is_admin %}
+            <a href="{{ url_for('admin.audit_log') }}" class="site-header__link{% if ep == 'admin.audit_log' %} site-header__link--active{% endif %}">Audit Log</a>
+            <a href="{{ url_for('admin.list_accounts') }}" class="site-header__link{% if ep.startswith('admin.') and 'account' in ep %} site-header__link--active{% endif %}">ZEN Accounts</a>
+            <a href="{{ url_for('admin.list_users') }}" class="site-header__link{% if ep.startswith('admin.') and 'user' in ep %} site-header__link--active{% endif %}">Users</a>
+            {% endif %}
+            <span class="site-header__user">{{ current_user.email }}</span>
+            <form method="post" action="{{ url_for('auth.logout') }}" class="site-header__logout">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="link-button">Sign out</button>
+            </form>
+            {% endif %}
+        </nav>
+    </div>
+</header>
+
+<main class="site-main">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+    <ul class="flashes">
+        {% for category, message in messages %}
+        <li class="flash flash--{{ category }}">{{ message }}</li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+</main>
+</body>
+</html>

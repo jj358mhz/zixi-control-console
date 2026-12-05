@@ -1,0 +1,338 @@
+"""Admin routes: ZEN accounts, users, audit log."""
+
+from __future__ import annotations
+
+from functools import wraps
+
+from flask import abort, current_app, flash, redirect, render_template, request, url_for
+from flask_login import current_user, login_required
+
+from app.admin import bp
+from app.admin.forms import UserAccountsForm, UserForm, ZenAccountForm
+from app.auth.passwords import hash_password
+from app.crypto import decrypt, encrypt, mask
+from app.models import AdminEvent, AuditEvent, User, ZenAccount, db
+from app.zen.client import ZenAPIError
+from app.zen.sync import client_for, sync_account
+
+
+def admin_required(view):
+    @wraps(view)
+    @login_required
+    def wrapped(*args, **kwargs):
+        if not current_user.is_admin:
+            abort(403)
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+def record(category: str, action: str, summary: str, target: str | None = None) -> None:
+    db.session.add(
+        AdminEvent(
+            actor_id=current_user.id,
+            category=category,
+            action=action,
+            summary=summary,
+            target=target,
+        )
+    )
+
+
+def _account_or_404(account_id: int) -> ZenAccount:
+    account = db.session.get(ZenAccount, account_id)
+    if account is None:
+        abort(404)
+    return account
+
+
+def _safe_next(default: str) -> str:
+    nxt = request.form.get("next") or ""
+    return nxt if nxt.startswith("/") and not nxt.startswith("//") else default
+
+
+# ---- ZEN accounts -------------------------------------------------------------
+
+
+@bp.route("/accounts")
+@admin_required
+def list_accounts():
+    accounts = db.session.query(ZenAccount).order_by(ZenAccount.label).all()
+    previews = {a.id: mask(decrypt(a.api_key_encrypted)) for a in accounts}
+    active = {
+        a.id: {
+            k: sum(1 for o in a.objects if o.is_active and o.kind == k)
+            for k in ("source", "channel", "target")
+        }
+        for a in accounts
+    }
+    return render_template(
+        "admin/accounts_list.html", accounts=accounts, previews=previews, active=active
+    )
+
+
+@bp.route("/accounts/new", methods=["GET", "POST"])
+@admin_required
+def new_account():
+    form = ZenAccountForm()
+    if request.method == "GET":
+        form.api_base.data = current_app.config["ZEN_API_BASE"]
+    if form.validate_on_submit():
+        label = form.label.data.strip()
+        if not form.api_key.data:
+            form.api_key.errors.append("An API key is required.")
+        elif db.session.query(ZenAccount).filter_by(label=label).first():
+            form.label.errors.append("Another account already uses this label.")
+        else:
+            account = ZenAccount(
+                label=label,
+                api_base=form.api_base.data.strip().rstrip("/"),
+                api_key_encrypted=encrypt(form.api_key.data.strip()),
+            )
+            db.session.add(account)
+            record("zen_account", "create", f"Added ZEN account {label}", label)
+            db.session.commit()
+            result = sync_account(account)
+            flash(result.summary(), "success" if result.ok else "error")
+            return redirect(url_for("admin.list_accounts"))
+    return render_template("admin/account_form.html", form=form, mode="new", account=None)
+
+
+@bp.route("/accounts/<int:account_id>/edit", methods=["GET", "POST"])
+@admin_required
+def edit_account(account_id: int):
+    account = _account_or_404(account_id)
+    form = ZenAccountForm(obj=account)
+    if form.validate_on_submit():
+        label = form.label.data.strip()
+        clash = db.session.query(ZenAccount).filter_by(label=label).first()
+        if clash and clash.id != account.id:
+            form.label.errors.append("Another account already uses this label.")
+        else:
+            changed = []
+            if label != account.label:
+                changed.append("label")
+                account.label = label
+            base = form.api_base.data.strip().rstrip("/")
+            if base != account.api_base:
+                changed.append("API base")
+                account.api_base = base
+            if form.api_key.data:
+                changed.append("API key")
+                account.api_key_encrypted = encrypt(form.api_key.data.strip())
+            record(
+                "zen_account",
+                "update",
+                f"Updated ZEN account {label}: {', '.join(changed) or 'no changes'}",
+                label,
+            )
+            db.session.commit()
+            flash(f"Saved {label}.", "success")
+            return redirect(url_for("admin.list_accounts"))
+    return render_template("admin/account_form.html", form=form, mode="edit", account=account)
+
+
+@bp.route("/accounts/<int:account_id>/test", methods=["POST"])
+@admin_required
+def test_account(account_id: int):
+    account = _account_or_404(account_id)
+    try:
+        client_for(account).ping()
+    except ZenAPIError as e:
+        flash(f"{account.label}: ZEN Master refused the key — {e}", "error")
+    else:
+        flash(f"{account.label}: connected to ZEN Master.", "success")
+    return redirect(url_for("admin.list_accounts"))
+
+
+@bp.route("/accounts/<int:account_id>/sync", methods=["POST"])
+@admin_required
+def sync_account_route(account_id: int):
+    account = _account_or_404(account_id)
+    if account.is_paused:
+        flash(f"{account.label} is paused; resume it to sync.", "error")
+    else:
+        result = sync_account(account)
+        record("sync", "sync", result.summary(), account.label)
+        db.session.commit()
+        flash(result.summary(), "success" if result.ok else "error")
+    return redirect(_safe_next(url_for("admin.list_accounts")))
+
+
+@bp.route("/accounts/sync-all", methods=["POST"])
+@admin_required
+def sync_all():
+    accounts = db.session.query(ZenAccount).filter_by(is_paused=False).all()
+    for account in accounts:
+        result = sync_account(account)
+        record("sync", "sync", result.summary(), account.label)
+        flash(result.summary(), "success" if result.ok else "error")
+    db.session.commit()
+    if not accounts:
+        flash("No accounts to sync.", "info")
+    return redirect(_safe_next(url_for("admin.list_accounts")))
+
+
+@bp.route("/accounts/<int:account_id>/pause", methods=["POST"])
+@admin_required
+def pause_account(account_id: int):
+    account = _account_or_404(account_id)
+    account.is_paused = True
+    record("zen_account", "pause", f"Paused ZEN account {account.label}", account.label)
+    db.session.commit()
+    flash(f"Paused {account.label}.", "info")
+    return redirect(url_for("admin.list_accounts"))
+
+
+@bp.route("/accounts/<int:account_id>/resume", methods=["POST"])
+@admin_required
+def resume_account(account_id: int):
+    account = _account_or_404(account_id)
+    account.is_paused = False
+    record("zen_account", "resume", f"Resumed ZEN account {account.label}", account.label)
+    db.session.commit()
+    result = sync_account(account)
+    flash(f"Resumed {account.label}. {result.summary()}", "success" if result.ok else "error")
+    return redirect(url_for("admin.list_accounts"))
+
+
+@bp.route("/accounts/<int:account_id>/delete", methods=["POST"])
+@admin_required
+def delete_account(account_id: int):
+    account = _account_or_404(account_id)
+    label = account.label
+    db.session.delete(account)
+    record("zen_account", "delete", f"Deleted ZEN account {label}", label)
+    db.session.commit()
+    flash(f"Deleted {label}. Nothing changed in ZEN Master.", "info")
+    return redirect(url_for("admin.list_accounts"))
+
+
+# ---- users ------------------------------------------------------------------
+
+
+@bp.route("/users")
+@admin_required
+def list_users():
+    users = db.session.query(User).order_by(User.email).all()
+    return render_template("admin/users_list.html", users=users)
+
+
+@bp.route("/users/new", methods=["GET", "POST"])
+@admin_required
+def new_user():
+    form = UserForm()
+    if form.validate_on_submit():
+        email = form.email.data.lower().strip()
+        if not form.password.data:
+            form.password.errors.append("A password is required for a new user.")
+        elif db.session.query(User).filter_by(email=email).first():
+            form.email.errors.append("A user with this email already exists.")
+        else:
+            db.session.add(
+                User(
+                    email=email,
+                    password_hash=hash_password(form.password.data),
+                    is_admin=form.is_admin.data,
+                    is_active=form.is_active.data,
+                )
+            )
+            record("user", "create", f"Created user {email}", email)
+            db.session.commit()
+            flash(f"Created {email}.", "success")
+            return redirect(url_for("admin.list_users"))
+    return render_template("admin/user_form.html", form=form, mode="new", user=None)
+
+
+@bp.route("/users/<int:user_id>/edit", methods=["GET", "POST"])
+@admin_required
+def edit_user(user_id: int):
+    user = db.session.get(User, user_id)
+    if user is None:
+        abort(404)
+    form = UserForm(obj=user)
+    if form.validate_on_submit():
+        email = form.email.data.lower().strip()
+        clash = db.session.query(User).filter_by(email=email).first()
+        if clash and clash.id != user.id:
+            form.email.errors.append("A user with this email already exists.")
+        elif user.id == current_user.id and (not form.is_admin.data or not form.is_active.data):
+            flash("You can't remove your own admin rights or deactivate yourself.", "error")
+        else:
+            user.email = email
+            user.is_admin = form.is_admin.data
+            user.is_active = form.is_active.data
+            if form.password.data:
+                user.password_hash = hash_password(form.password.data)
+            record("user", "update", f"Updated user {email}", email)
+            db.session.commit()
+            flash(f"Saved {email}.", "success")
+            return redirect(url_for("admin.list_users"))
+    return render_template("admin/user_form.html", form=form, mode="edit", user=user)
+
+
+@bp.route("/users/<int:user_id>/accounts", methods=["GET", "POST"])
+@admin_required
+def user_accounts(user_id: int):
+    user = db.session.get(User, user_id)
+    if user is None:
+        abort(404)
+    accounts = db.session.query(ZenAccount).order_by(ZenAccount.label).all()
+    form = UserAccountsForm()
+    form.account_ids.choices = [(a.id, a.label) for a in accounts]
+    if request.method == "GET":
+        form.account_ids.data = [a.id for a in user.accounts]
+    if form.validate_on_submit():
+        chosen = set(form.account_ids.data or [])
+        user.accounts = [a for a in accounts if a.id in chosen]
+        labels = ", ".join(a.label for a in user.accounts) or "none"
+        record("user", "assign_accounts", f"{user.email} can use: {labels}", user.email)
+        db.session.commit()
+        flash(f"Saved account access for {user.email}.", "success")
+        return redirect(url_for("admin.list_users"))
+    return render_template("admin/user_accounts.html", form=form, user=user)
+
+
+@bp.route("/users/<int:user_id>/delete", methods=["POST"])
+@admin_required
+def delete_user(user_id: int):
+    user = db.session.get(User, user_id)
+    if user is None:
+        abort(404)
+    if user.id == current_user.id:
+        flash("You can't delete yourself.", "error")
+        return redirect(url_for("admin.list_users"))
+    email = user.email
+    db.session.delete(user)
+    record("user", "delete", f"Deleted user {email}", email)
+    db.session.commit()
+    flash(f"Deleted {email}.", "info")
+    return redirect(url_for("admin.list_users"))
+
+
+# ---- audit log ----------------------------------------------------------------
+
+
+@bp.route("/audit")
+@admin_required
+def audit_log():
+    tab = request.args.get("tab", "control")
+    q = request.args.get("q", "").strip()
+    if tab == "admin":
+        query = db.session.query(AdminEvent)
+        if q:
+            like = f"%{q}%"
+            query = query.filter(AdminEvent.summary.ilike(like) | AdminEvent.target.ilike(like))
+        events = query.order_by(AdminEvent.timestamp.desc()).limit(500).all()
+    else:
+        tab = "control"
+        query = db.session.query(AuditEvent)
+        if q:
+            like = f"%{q}%"
+            query = query.filter(
+                AuditEvent.object_label.ilike(like)
+                | AuditEvent.action.ilike(like)
+                | AuditEvent.account_label.ilike(like)
+            )
+        events = query.order_by(AuditEvent.timestamp.desc()).limit(500).all()
+    return render_template("admin/audit_log.html", tab=tab, events=events, q=q)

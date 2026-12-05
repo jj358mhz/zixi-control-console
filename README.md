@@ -1,0 +1,153 @@
+# 📡 zixi-control-console
+
+Multi-user web console for Zixi **ZEN Master** sources, channels and targets.
+Built on the same stack and design language as
+[csl-slicer-console](https://github.com/jj358mhz/csl-slicer-console): Flask,
+HTMX, SQLite, no build step.
+
+## 🌟 Highlights
+
+- 🔐 **Auth & multi-tenancy**: email + argon2 passwords, Flask-Login sessions,
+  CSRF protection, optional Authentik single sign-on. Admins see every ZEN
+  account. Regular users see only the accounts assigned to them.
+- 🏢 **ZEN accounts**: admins register one or more ZEN Master accounts by API
+  key, which is stored **Fernet-encrypted** at rest. Each account has **Test**,
+  **Sync**, **Pause / Resume** and **Delete** (deleting changes nothing in ZEN
+  Master).
+- 🧭 **Overview**: per-account status bars for sources, channels and targets,
+  plus a **Needs attention** list of everything bad or warning, with its active
+  alerts. Refreshes every 30 s.
+- 📥 **Sources / 🔀 Channels / 📤 Targets**: one page per kind, grouped by
+  account, worst status first. Each row shows:
+    - a status pill and a Muted badge
+    - its links: a source's channels, a channel's sources and targets by status,
+      a target's channel
+    - its active alerts
+    - a thumbnail preview, on source rows
+  You can filter as you type, filter by status with chips, and collapse
+  account sections.
+- 🎛️ **Actions**: **Enable / Disable** (asks for confirmation), **Mute /
+  Unmute**, **↻ Refresh** from ZEN, and **ZEN ↗** to open the object in ZEN
+  Master. Results show inline with no page reload.
+- ✅ **Batch operations**: checkboxes with shift-click ranges and section
+  select-all. A floating action bar runs any action on the selection, four
+  requests at a time.
+- 🔗 **Assign to channel**: move RIST, RTMP, SRT, UDP/RTP, Zixi Pull and Zixi
+  Push targets to a pass-through channel in one `PUT
+  /targets/assignToChannel` call.
+- 🔎 **Detail pages**: an object with its related objects (a channel's sources
+  and targets, the channel a target is on) and its full alert text.
+- 🧪 **Dry-run mode**: a toggle that skips the API call but still writes an
+  audit event.
+- 📜 **Two audit trails**: *Actions* records every enable, disable, mute and
+  assign with the actor, HTTP status and response. *Admin Activity* records
+  user, account and sync events. **My History** shows each user their own
+  actions.
+- 🔄 **Live without hammering ZEN**: open pages poll every 30 s, but an account
+  syncs at most once per `ZEN_SYNC_INTERVAL`, shared by every viewer. When
+  objects are added or removed in ZEN Master, the page offers a reload instead
+  of rearranging under your cursor.
+
+## 🏗️ Architecture
+
+| Layer            | Tech                                                |
+|------------------|-----------------------------------------------------|
+| Web framework    | Flask 3 + Jinja2                                    |
+| ORM & migrations | SQLAlchemy 2 + Alembic                              |
+| Auth             | Flask-Login + Flask-WTF (CSRF) + argon2             |
+| Database         | SQLite (single-file, volume-mounted)                |
+| Frontend         | Server-rendered HTML + HTMX 2 (no build step)       |
+| Crypto           | `cryptography` (Fernet at rest)                     |
+| ZEN Master API   | `requests`, `x-api-key` header, v2 REST             |
+| WSGI server      | gunicorn                                            |
+| Runtime          | Python 3.12 in a slim Debian container              |
+| Package manager  | [uv](https://docs.astral.sh/uv/)                    |
+
+### How it talks to ZEN Master
+
+`app/zen/client.py` wraps the parts of the
+[ZEN Master API](https://api.zen.zixi.com/v2) the console uses:
+
+| Call                                           | Used for                        |
+|------------------------------------------------|---------------------------------|
+| `GET /sources`, `/channels`, `/targets` (paged) | Sync                           |
+| `GET /sources/{id}`, `/channels/{type}/{id}`, `/targets/{type}/{id}` | Refresh |
+| `PUT` the same paths with `is_enabled` / `muted` | Enable, Disable, Mute, Unmute |
+| `PUT /targets/assignToChannel`                 | Assign to channel               |
+| `GET /sources/{id}/preview.jpg`                | Thumbnails (cached 10 s)        |
+
+`GET /channels` and `GET /targets` return lists grouped by key (`delivery`,
+`publishing_target`, ...) that differ from the per-type paths (`passthrough`,
+`http`, ...). `app/zen/catalog.py` maps between them.
+
+## 🗂️ Data model
+
+| Table           | Purpose                                                       |
+|-----------------|---------------------------------------------------------------|
+| `users`         | Login accounts (admin flag, active flag)                      |
+| `zen_accounts`  | ZEN Master accounts: API base, encrypted API key, sync state  |
+| `user_accounts` | Many-to-many: which users work with which accounts            |
+| `zen_objects`   | Sources, channels and targets as last synced: status, alerts, links |
+| `audit_events`  | Action history (per-user history + admin log)                 |
+| `admin_events`  | User / account CRUD and sync events                           |
+
+## 🧑‍💻 Developing on this repo
+
+Prerequisites: Docker Desktop, [uv](https://docs.astral.sh/uv/), Python 3.12.
+
+```bash
+uv sync
+cp .env.example .env
+uv run python -c "import secrets; print(secrets.token_urlsafe(32))"   # SECRET_KEY
+uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"  # FERNET_KEY
+
+# Dev overlay: runs migrations, hot-reloads code, Flask in debug
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+curl http://localhost:5052/health
+```
+
+Tests and lint run on the host:
+
+```bash
+uv run pytest -v
+uv run ruff check . && uv run ruff format --check .
+```
+
+The tests run against `tests/fake_zen.py`, an in-memory ZEN Master served
+through a fake `requests.Session`, so they need no network or API key.
+
+## 🏠 Running your own instance
+
+```bash
+cp .env.example .env    # fill in SECRET_KEY, FERNET_KEY, BOOTSTRAP_ADMIN_*
+docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+curl http://localhost:5052/health
+```
+
+Sign in with the bootstrap admin, open **ZEN Accounts → Add Account** and paste
+an API key from ZEN Master (**Settings → API Keys**). The key's role and tags
+decide what the console can see and change. Every compose command for this
+instance needs both `-f` flags.
+
+## ⚙️ Environment
+
+| Variable                   | Default                        | Purpose |
+|----------------------------|--------------------------------|---------|
+| `SECRET_KEY`               | (required)                     | Flask sessions |
+| `FERNET_KEY`               | (required)                     | Encrypts API keys at rest |
+| `DATABASE_URL`             | `sqlite:////app/data/zixi-control-console.db` | |
+| `BOOTSTRAP_ADMIN_EMAIL`    | `admin@example.com`            | First admin, created while `users` is empty |
+| `BOOTSTRAP_ADMIN_PASSWORD` | (unset)                        | |
+| `ZEN_API_BASE`             | `https://api.zen.zixi.com/v2`  | Default for new accounts |
+| `ZEN_SYNC_INTERVAL`        | `30`                           | Min seconds between page-triggered syncs of one account |
+| `ZEN_TIMEOUT`              | `15`                           | Seconds per ZEN Master call |
+| `AUTHENTIK_GATE_SECRET`    | (unset)                        | Enables Authentik single sign-on |
+| `WEB_PORT`                 | `5052`                         | Host port for the dev and local overlays |
+
+## 🛣️ Next up
+
+- Per-object stats charts (`/sources/{id}/stats`, `/targets/{type}/{id}/stats`)
+- Mute for a set time (`muted_until`)
+- Create / edit sources and targets from the spec's per-type create endpoints
+- SCTE-35 insertion on sources (`POST /sources/{id}/scte35`)
+- Live events, clusters and broadcasters

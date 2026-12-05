@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Sign in{% endblock %}
+
+{% block content %}
+<div class="card card--narrow">
+  <h1>Sign in</h1>
+  {% if gate_email %}
+    <p class="muted">You're signed in to Authentik as {{ gate_email }}, which has no console account. Sign in with a console account instead, or ask an admin to add one with that email.</p>
+  {% endif %}
+  <form method="post" novalidate>
+    {{ form.hidden_tag() }}
+
+    <div class="field">
+      {{ form.email.label }}
+      {{ form.email(class="input") }}
+      {% for err in form.email.errors %}<p class="field__error">{{ err }}</p>{% endfor %}
+    </div>
+
+    <div class="field">
+      {{ form.password.label }}
+      {{ form.password(class="input") }}
+      {% for err in form.password.errors %}<p class="field__error">{{ err }}</p>{% endfor %}
+    </div>
+
+    <div class="field field--inline">
+      {{ form.remember() }}
+      {{ form.remember.label }}
+    </div>
+
+    {{ form.submit(class="button button--primary") }}
+  </form>
+</div>
+{% endblock %}

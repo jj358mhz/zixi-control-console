@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Accounts for {{ user.email }}{% endblock %}
+
+{% block content %}
+<div class="card card--narrow">
+    <h1>ZEN accounts for {{ user.email }}</h1>
+    <p class="muted">They can see, enable, disable and mute the sources, channels and targets in these accounts.</p>
+    <form method="post" novalidate>
+        {{ form.hidden_tag() }}
+        {% if form.account_ids.choices %}
+        <div class="checkbox-list">{{ form.account_ids() }}</div>
+        {% else %}
+        <p class="muted">No ZEN accounts yet.</p>
+        {% endif %}
+        <div class="form-actions">
+            {{ form.submit(class="button button--primary") }}
+            <a href="{{ url_for('admin.list_users') }}" class="button button--link">Cancel</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

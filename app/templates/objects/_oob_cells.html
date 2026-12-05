@@ -1,0 +1,2 @@
+{% import "objects/_cells.html" as cells with context %}
+{% for o in objects %}{{ cells.oob(o, rel[o.id], outcomes.get(o.id)) }}{% endfor %}
