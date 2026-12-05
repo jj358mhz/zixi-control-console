@@ -6,12 +6,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### 💄 Changed
-- **Sync logs channel and target groups it doesn't know.** `GET /channels`
-  and `GET /targets` group objects by type; a type ZEN Master adds later is
-  still skipped, but now with a warning in the container log instead of
-  silently.
-
 ## [0.0.1] - 2026-12-05
 
 ### 🚀 Added
@@ -30,4 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Detail page** for each object, with its related objects.
 - **Audit logs**: Actions and Admin Activity, plus *My History*.
 - **Users** with per-account access, and optional Authentik single sign-on.
+- **Sync warnings** in the container log for channel or target groups it
+  doesn't recognise, instead of dropping them silently.
 - **Deploy to the Utility Pi** on push to `main` and on version tags.
+
+
+[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.1...HEAD
+[0.0.1]: https://github.com/jj358mhz/zixi-control-console/releases/tag/v0.0.1
