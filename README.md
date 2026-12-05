@@ -42,6 +42,10 @@ HTMX, SQLite, no build step.
   /targets/assignToChannel` call.
 - 🔎 **Detail pages**: an object with its related objects (a channel's sources
   and targets, the channel a target is on) and its full alert text.
+- 📈 **Statistics**: source and target detail pages chart bitrate over the
+  last 1 hour, 6 hours, 24 hours or 7 days, with a hover readout and a table
+  view. Sources add round-trip time, jitter, unrecovered packets and CC errors.
+  Charts refresh every minute.
 - 🧪 **Dry-run mode**: a toggle that skips the API call but still writes an
   audit event.
 - 📜 **Two audit trails**: *Actions* records every enable, disable, mute and
@@ -88,6 +92,7 @@ gate (`slicer-tools` group), at **[zixi.telcomjj.com](https://zixi.telcomjj.com)
 | `PUT` the same paths with `is_enabled` / `muted` / `muted_until` | Enable, Disable, Mute, timed Mute, Unmute |
 | `PUT /targets/assignToChannel`                 | Assign to channel               |
 | `GET /sources/{id}/preview.jpg`                | Thumbnails (cached 10 s)        |
+| `GET /sources/{id}/stats`, `GET /targets/{type}/{id}/stats` | Statistics charts (cached 30 s) |
 
 `GET /channels` and `GET /targets` return lists grouped by key (`delivery`,
 `publishing_target`, ...) that differ from the per-type paths (`passthrough`,
@@ -210,7 +215,6 @@ Release notes use the CHANGELOG section's headings (🚀 Added, 💄 Changed, �
 
 ## 🛣️ Next up
 
-- Per-object stats charts (`/sources/{id}/stats`, `/targets/{type}/{id}/stats`)
 - Create / edit sources and targets from the spec's per-type create endpoints
 - SCTE-35 insertion on sources (`POST /sources/{id}/scte35`)
 - Live events, clusters and broadcasters

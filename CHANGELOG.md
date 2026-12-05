@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-05
+
+### 🚀 Added
+- **Statistics charts** on source and target detail pages, from ZEN Master's
+  `/stats` endpoints. Every chart shows bitrate. Source pages also show
+  round-trip time, jitter, packets not recovered and TR 101 290 CC errors;
+  target pages also show send errors or failed uploads when the target
+  reports them. Pick the last 1 hour, 6 hours, 24 hours or 7 days. Hover for
+  the exact value and time, or open **Show as table**. Charts refresh every
+  minute, and replies are cached for 30 seconds.
+  ([#3](https://github.com/jj358mhz/zixi-control-console/issues/3))
+- Long ranges are averaged down to 400 points per chart. Zixi Pull and Push
+  target bitrate, which the spec gives in kbps, is converted so every chart
+  reads in bits per second.
+
 ## [0.0.3] - 2026-12-05
 
 ### 🚀 Added
@@ -55,7 +70,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deploy to the Utility Pi** on push to `main` and on version tags.
 
 
-[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.3...HEAD
+[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.4...HEAD
+[0.0.4]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.3...v0.0.4
 [0.0.3]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.2...v0.0.3
 [0.0.2]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.1...v0.0.2
 [0.0.1]: https://github.com/jj358mhz/zixi-control-console/releases/tag/v0.0.1

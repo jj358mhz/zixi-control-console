@@ -11,6 +11,7 @@ from flask import (
     Response,
     abort,
     flash,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -37,6 +38,7 @@ from app.objects.service import (
     targets_of,
     visible_accounts,
 )
+from app.zen import stats as zen_stats
 from app.zen.catalog import CHANNEL, KIND_LABELS, SOURCE, STATUSES, TARGET
 from app.zen.client import ZenAPIError
 from app.zen.sync import client_for, sync_account, sync_if_stale
@@ -47,6 +49,10 @@ bp = Blueprint("objects", __name__)
 # Collapses repeat fetches when several viewers load the same source.
 _PREVIEW_CACHE: dict[int, tuple[bytes, str, float]] = {}
 _PREVIEW_TTL_SECONDS = 10
+
+# Stats cache per worker: {(object id, range): (payload, fetched_at)}.
+_STATS_CACHE: dict[tuple[int, str], tuple[dict, float]] = {}
+_STATS_TTL_SECONDS = 30
 
 _STATUS_RANK = {s: i for i, s in enumerate(STATUSES)}
 
@@ -182,6 +188,9 @@ def detail(object_id: int):
         obj=obj,
         related=related,
         actions=ACTIONS,
+        has_stats=zen_stats.has_stats(obj.kind, obj.subtype),
+        stats_ranges=zen_stats.RANGES,
+        default_range=zen_stats.DEFAULT_RANGE,
         **_context_for(shown),
     )
 
@@ -273,6 +282,33 @@ def preview(object_id: int):
     resp = Response(content, mimetype=content_type)
     resp.headers["Cache-Control"] = f"private, max-age={_PREVIEW_TTL_SECONDS}"
     return resp
+
+
+@bp.route("/objects/<int:object_id>/stats.json")
+@login_required
+def stats(object_id: int):
+    """Chart data for a source or target over ?range= (1h, 6h, 24h, 7d)."""
+    obj = _get_object(object_id)
+    if not zen_stats.has_stats(obj.kind, obj.subtype):
+        abort(404)
+    range_key = request.args.get("range", zen_stats.DEFAULT_RANGE)
+    if range_key not in zen_stats.RANGES:
+        abort(400)
+    cached = _STATS_CACHE.get((obj.id, range_key))
+    if cached and time.monotonic() - cached[1] < _STATS_TTL_SECONDS:
+        return jsonify(cached[0])
+    start, end = zen_stats.window(range_key)
+    try:
+        result = client_for(obj.account).stats(obj.kind, obj.subtype, obj.zen_id, start, end)
+    except ZenAPIError as e:
+        return jsonify({"error": str(e), "t": [], "metrics": []}), 502
+    payload = {
+        **zen_stats.shape(obj.kind, obj.subtype, result),
+        "from": start.timestamp(),
+        "to": end.timestamp(),
+    }
+    _STATS_CACHE[(obj.id, range_key)] = (payload, time.monotonic())
+    return jsonify(payload)
 
 
 @bp.route("/targets/assign", methods=["POST"])

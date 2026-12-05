@@ -25,6 +25,7 @@
    18. Modal (confirmation dialog)
    20. Version badge
    30. ZEN objects: status pills, tables, overview
+   31. Statistics charts (detail page)
    ============================================================================ */
 
 
@@ -1640,4 +1641,198 @@ body.dry-run .site-main::before {
     .overview-grid {
         grid-template-columns: 1fr;
     }
+}
+
+
+/* ==========================================================================
+   31. Statistics charts (detail page)
+   One chart per metric, one y-axis each. Series color is the dataviz
+   palette's dark blue step, validated against --surface.
+   ========================================================================== */
+
+.stats {
+    --series-1: #3987e5;
+    margin-top: 28px;
+}
+
+.stats__head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 12px;
+}
+
+.stats__head h2 {
+    margin: 0;
+}
+
+.stats__status {
+    font-size: 12px;
+    margin-left: auto;
+}
+
+.seg {
+    display: inline-flex;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    overflow: hidden;
+}
+
+.seg__btn {
+    padding: 5px 11px;
+    background: transparent;
+    border: 0;
+    border-left: 1px solid var(--border-strong);
+    color: var(--text-dim);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.seg__btn:first-child {
+    border-left: 0;
+}
+
+.seg__btn:hover {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, .04);
+}
+
+.seg__btn--on {
+    color: var(--text-primary);
+    background: var(--accent-bg);
+}
+
+.stats__charts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+    gap: 14px;
+}
+
+.chart {
+    margin: 0;
+    padding: 12px 14px 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    min-width: 0;
+}
+
+.chart__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 6px;
+}
+
+.chart__title {
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+    color: var(--text-dim);
+}
+
+.chart__latest {
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+}
+
+.chart__plot {
+    position: relative;
+}
+
+.chart__plot svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+}
+
+.chart__grid {
+    stroke: rgba(255, 255, 255, .07);
+    stroke-width: 1;
+}
+
+.chart__axis {
+    fill: var(--text-faint);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.chart__line {
+    fill: none;
+    stroke: var(--series-1);
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+.chart__area {
+    fill: var(--series-1);
+    opacity: .12;
+}
+
+.chart__hair {
+    stroke: var(--text-faint);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+}
+
+.chart__dot {
+    fill: var(--series-1);
+    stroke: var(--surface);
+    stroke-width: 2;
+}
+
+.chart__tip {
+    position: absolute;
+    top: -6px;
+    transform: translate(-50%, -100%);
+    padding: 5px 9px;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .45);
+    font-size: 12px;
+    white-space: nowrap;
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.chart__tip[hidden] {
+    display: none;
+}
+
+.chart__tip strong {
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+}
+
+.chart__tip span {
+    color: var(--text-dim);
+}
+
+.stats__table {
+    margin-top: 12px;
+}
+
+.stats__table summary {
+    cursor: pointer;
+    color: var(--text-dim);
+    font-size: 13px;
+}
+
+.stats__table-wrap {
+    max-height: 360px;
+    overflow: auto;
+    margin-top: 8px;
+}
+
+.stats__tbl td {
+    font-variant-numeric: tabular-nums;
 }

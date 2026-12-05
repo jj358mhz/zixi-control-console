@@ -21,6 +21,11 @@ def app(monkeypatch, tmp_path):
     from app import create_app
     from app.bootstrap import bootstrap_admin
     from app.models import db
+    from app.objects import routes as object_routes
+
+    # Per-worker caches outlive an app; start each test empty.
+    object_routes._PREVIEW_CACHE.clear()
+    object_routes._STATS_CACHE.clear()
 
     flask_app = create_app()
     with flask_app.app_context():
