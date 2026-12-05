@@ -92,6 +92,9 @@ class FakeZen:
         # GET .../stats replies by path, and the query each stats call sent.
         self.stats: dict[str, Any] = {}
         self.stats_params: list[dict] = []
+        # SCTE-35: what GET /scte35 returns, and the query it was sent.
+        self.scte35_log: list[dict] = []
+        self.scte35_params: list[dict] = []
 
     # -- helpers --
     def _find(self, kind: str, subtype: str, zen_id: int) -> dict | None:
@@ -135,6 +138,14 @@ class FakeZen:
                         return FakeResponse(404, {"success": False, "message": "No target"})
                     row["passthrough_channel_id"] = ch
             return FakeResponse(200, {"success": True, "result": {}})
+        m = re.fullmatch(r"/sources/(\d+)/scte35", path)
+        if method == "POST" and m:
+            if self._find("sources", "", int(m.group(1))) is None:
+                return FakeResponse(404, {"success": False, "message": "Not found"})
+            return FakeResponse(200, {"success": True, "result": {}})
+        if method == "GET" and path == "/scte35":
+            self.scte35_params.append(dict(params))
+            return FakeResponse(200, {"success": True, "result": deepcopy(self.scte35_log)})
         if method == "GET" and path.endswith("/stats"):
             self.stats_params.append(dict(params))
             if path not in self.stats:

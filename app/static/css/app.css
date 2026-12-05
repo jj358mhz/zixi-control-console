@@ -26,6 +26,7 @@
    20. Version badge
    30. ZEN objects: status pills, tables, overview
    31. Statistics charts (detail page)
+   32. SCTE-35 (source detail page)
    ============================================================================ */
 
 
@@ -1835,4 +1836,156 @@ body.dry-run .site-main::before {
 
 .stats__tbl td {
     font-variant-numeric: tabular-nums;
+}
+
+
+/* ==========================================================================
+   32. SCTE-35 (source detail page)
+   ========================================================================== */
+
+.scte {
+    margin-top: 28px;
+}
+
+.scte__hint {
+    font-size: 12.5px;
+}
+
+.scte__grid {
+    display: grid;
+    grid-template-columns: minmax(320px, 420px) 1fr;
+    gap: 14px;
+    align-items: start;
+}
+
+@media (max-width: 900px) {
+    .scte__grid { grid-template-columns: 1fr; }
+}
+
+.callout {
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    border-radius: var(--radius);
+    font-size: 13px;
+}
+
+.callout--warn {
+    background: rgba(234, 179, 8, .08);
+    border: 1px solid rgba(234, 179, 8, .35);
+    color: #fde68a;
+}
+
+.scte-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.scte-form__modes {
+    align-self: flex-start;
+}
+
+.scte-form__modes input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.scte-form__modes .seg__btn {
+    cursor: pointer;
+}
+
+.scte-form__modes .seg__btn:has(input:checked) {
+    color: var(--text-primary);
+    background: var(--accent-bg);
+}
+
+.scte-form__modes .seg__btn:has(input:focus-visible) {
+    outline: 2px solid var(--border-focus);
+    outline-offset: -2px;
+}
+
+.scte-form__fields {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+/* Which fields show follows the picked mode; no script needed. */
+.scte-form:has(input[value="raw"]:checked) .scte-built,
+.scte-form:not(:has(input[value="raw"]:checked)) .scte-raw-only,
+.scte-form:has(input[value="cue_in"]:checked) .scte-out-only {
+    display: none;
+}
+
+.scte-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 13px;
+}
+
+.scte-field input,
+.scte-field textarea {
+    padding: 7px 9px;
+    background: var(--surface-input);
+    color: var(--text-primary);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    font: inherit;
+    color-scheme: dark;
+}
+
+.scte-field textarea {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    resize: vertical;
+}
+
+.scte-form__note {
+    font-size: 12px;
+    margin: 0;
+}
+
+.scte-form__actions {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.scte-sent {
+    margin-top: 6px;
+    font-size: 12px;
+    word-break: break-all;
+}
+
+.scte-logcard__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
+.scte-logcard__head h3 {
+    margin: 0;
+    font-size: 14px;
+}
+
+.scte-log td {
+    font-size: 12.5px;
+    vertical-align: top;
+}
+
+.scte-log td:nth-child(3) {
+    min-width: 200px;
+}
+
+.scte-log__hex {
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nowrap {
+    white-space: nowrap;
 }

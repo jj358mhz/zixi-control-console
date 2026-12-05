@@ -123,6 +123,8 @@ def apply_row(obj: ZenObject, kind: str, row: dict[str, Any]) -> None:
     obj.object_link = row.get("object_link") or None
     if kind == SOURCE:
         obj.type_label = str(row["type"])[:64] if row.get("type") else None
+        flag = row.get("enable_scte35_insertion")
+        obj.scte35_insertion = None if flag is None else _truthy(flag)
     obj.zen_updated_at = str(row.get("updated_at") or "")[:40] or None
     obj.is_active = True
     obj.last_seen_at = datetime.now(UTC)

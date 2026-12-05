@@ -1,0 +1,21 @@
+{% import "objects/_cells.html" as cells with context %}
+{% if error %}
+<p class="muted">Couldn't read the SCTE-35 log: {{ error }}</p>
+{% elif not rows %}
+<p class="muted">No SCTE-35 messages logged on this source in the last 6 hours.</p>
+{% else %}
+<table class="data-table scte-log">
+    <thead><tr><th>Logged</th><th>Type</th><th>Description</th><th>PID</th><th>Message</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr>
+        <td class="nowrap">{% if r.logged_at %}{{ cells.local_time(r.logged_at) }}{% else %}—{% endif %}</td>
+        <td>{{ r.seg_type or ('splice_insert' if r.splice_command_type == 5 else 'time_signal' if r.splice_command_type == 6 else r.splice_command_type) or '—' }}</td>
+        <td>{{ r.message or '—' }}{% if r.auto_return %} <span class="muted">· auto-return</span>{% endif %}</td>
+        <td class="mono">{{ r.pid if r.pid is not none else '—' }}</td>
+        <td class="mono scte-log__hex" title="{{ r.scte_hex or '' }}">{{ (r.scte_hex or '—')|truncate(28, true, '…') }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% endif %}

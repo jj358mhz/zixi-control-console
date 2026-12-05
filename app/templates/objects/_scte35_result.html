@@ -1,0 +1,7 @@
+{# Answer to a SCTE-35 send: what happened and the exact message. #}
+<div class="obj-result obj-result--{{ 'ok' if outcome.ok else 'error' }}{% if outcome.dry_run %} obj-result--dry{% endif %}">
+    {{ outcome.message }}{% if outcome.status_code and not outcome.ok %} (HTTP {{ outcome.status_code }}){% endif %}
+    {% if outcome.message_b64 %}
+    <div class="scte-sent"><span class="muted">Base64</span> <code class="mono">{{ outcome.message_b64 }}</code></div>
+    {% endif %}
+</div>

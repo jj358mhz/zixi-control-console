@@ -56,6 +56,12 @@ def create_app(config: Config | None = None) -> Flask:
     from app.objects.service import MUTE_DURATIONS
     from app.zen.catalog import KIND_LABELS, STATUS_LABELS
 
+    @app.url_defaults
+    def version_static_urls(endpoint: str, values: dict) -> None:
+        """?v=<version> on static URLs, so a deploy can't leave old CSS/JS cached."""
+        if endpoint == "static" and "v" not in values:
+            values["v"] = APP_VERSION
+
     @app.context_processor
     def inject_globals() -> dict:
         return {
