@@ -33,6 +33,7 @@
             <a href="{{ url_for('objects.sources') }}" class="site-header__link{% if ep == 'objects.sources' %} site-header__link--active{% endif %}">Sources</a>
             <a href="{{ url_for('objects.channels') }}" class="site-header__link{% if ep == 'objects.channels' %} site-header__link--active{% endif %}">Channels</a>
             <a href="{{ url_for('objects.targets') }}" class="site-header__link{% if ep == 'objects.targets' %} site-header__link--active{% endif %}">Targets</a>
+            <a href="{{ url_for('router.index') }}" class="site-header__link{% if ep.startswith('router.') %} site-header__link--active{% endif %}">Router</a>
             <a href="{{ url_for('main.history') }}" class="site-header__link{% if ep == 'main.history' %} site-header__link--active{% endif %}">My History</a>
             {% if current_user.is_admin %}
             <a href="{{ url_for('admin.audit_log') }}" class="site-header__link{% if ep == 'admin.audit_log' %} site-header__link--active{% endif %}">Audit Log</a>

@@ -215,6 +215,34 @@ class ZenObject(Base):
         return f"<ZenObject {self.kind}/{self.subtype}/{self.zen_id} {self.name}>"
 
 
+class RouteLock(Base):
+    """A router destination (pass-through channel) locked against takes.
+
+    Kept in the console, not ZEN Master. Whoever locked it, or an admin,
+    can unlock it.
+    """
+
+    __tablename__ = "route_locks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    channel_id: Mapped[int] = mapped_column(
+        ForeignKey("zen_objects.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    # Kept so the lock still says who after the user is deleted.
+    user_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    channel: Mapped[ZenObject] = relationship()
+
+    def __repr__(self) -> str:
+        return f"<RouteLock channel={self.channel_id} by {self.user_email}>"
+
+
 class AuditEvent(Base):
     """Record of every action attempted on a ZEN object."""
 

@@ -11,6 +11,7 @@
         <td>{{ e.action }}</td>
         <td>
             {% if e.dry_run %}<span class="badge badge--dry">dry run</span>
+            {% elif e.action in ('route lock', 'route unlock') %}<span class="badge badge--muted" title="Kept in the console; ZEN Master isn't called">console</span>
             {% elif e.ok %}<span class="badge badge--active">{{ e.status_code }}</span>
             {% else %}<span class="badge badge--error">{{ e.status_code or 'error' }}</span>{% endif %}
             {% if e.response_snippet %}

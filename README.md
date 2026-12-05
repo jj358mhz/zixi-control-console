@@ -46,6 +46,14 @@ HTMX, SQLite, no build step.
   last 1 hour, 6 hours, 24 hours or 7 days, with a hover readout and a table
   view. Sources add round-trip time, jitter, unrecovered packets and CC errors.
   Charts refresh every minute.
+- 🎚️ **Router**: an X-Y router panel. Sources are the inputs and
+  pass-through channels the destinations, each labelled by its fixed outputs
+  (e.g. the SRT target feeding a CSL slicer). Pick a source to arm a preset,
+  then **Take**; takes on on-air destinations ask first. The channel status is
+  the tally. **Lock** a destination to stop takes; only whoever locked it or
+  an admin can unlock it. Channels with several sources are left to ZEN
+  Master. Takes are dry-run aware and audited, and the page refreshes every
+  30 s without dropping armed presets.
 - 📡 **SCTE-35**: source detail pages send a **Cue-out** (with an optional
   break duration and auto-return) or **Cue-in** as an immediate
   splice_insert, or a message you paste as Base64 or hex. Every message is
@@ -99,6 +107,7 @@ gate (`slicer-tools` group), at **[zixi.telcomjj.com](https://zixi.telcomjj.com)
 | `PUT /targets/assignToChannel`                 | Assign to channel               |
 | `GET /sources/{id}/preview.jpg`                | Thumbnails (cached 10 s)        |
 | `GET /sources/{id}/stats`, `GET /targets/{type}/{id}/stats` | Statistics charts (cached 30 s) |
+| `PUT /channels/passthrough/{id}` with `sources` | Router take                    |
 | `POST /sources/{id}/scte35`                    | Insert a SCTE-35 message        |
 | `GET /scte35?source_id=`                       | SCTE-35 log, last 6 hours       |
 
@@ -114,6 +123,7 @@ gate (`slicer-tools` group), at **[zixi.telcomjj.com](https://zixi.telcomjj.com)
 | `zen_accounts`  | ZEN Master accounts: API base, encrypted API key, sync state  |
 | `user_accounts` | Many-to-many: which users work with which accounts            |
 | `zen_objects`   | Sources, channels and targets as last synced: status, alerts, links |
+| `route_locks`   | Router destinations locked against takes, and by whom         |
 | `audit_events`  | Action history (per-user history + admin log)                 |
 | `admin_events`  | User / account CRUD and sync events                           |
 

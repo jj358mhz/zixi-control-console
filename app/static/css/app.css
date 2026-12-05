@@ -159,7 +159,7 @@ code {
 }
 
 .site-header__inner {
-    max-width: 1080px;
+    max-width: 1240px;
     height: 100%;
     margin: 0 auto;
     padding: 0 24px;
@@ -207,6 +207,12 @@ code {
     color: var(--text-dim);
     text-decoration: none;
     font-size: 13px;
+    white-space: nowrap;
+}
+
+.site-header__brand,
+.site-header__user {
+    white-space: nowrap;
 }
 
 .site-header__link:hover {
@@ -229,7 +235,7 @@ code {
    ========================================================================== */
 
 .site-main {
-    max-width: 1080px;
+    max-width: 1240px;
     margin: 0 auto;
     padding: 36px 40px 60px;
 }
@@ -1988,4 +1994,118 @@ body.dry-run .site-main::before {
 
 .nowrap {
     white-space: nowrap;
+}
+
+
+/* ==========================================================================
+   33. Router (sources → pass-through channels)
+   ========================================================================== */
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+.page-header__sub {
+    margin: 4px 0 0;
+    font-size: 13px;
+}
+
+.router-table td {
+    vertical-align: middle;
+}
+
+.route-lock {
+    width: 44px;
+}
+
+.route-lock__btn {
+    padding: 4px 8px;
+    filter: grayscale(1);
+    opacity: .55;
+}
+
+.route-lock__btn--on {
+    filter: none;
+    opacity: 1;
+    border-color: rgba(234, 179, 8, .55);
+    background: rgba(234, 179, 8, .1);
+}
+
+.route-dest__outputs {
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--text-dim);
+}
+
+.route-src {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+}
+
+.route-note {
+    margin-top: 4px;
+    font-size: 11.5px;
+}
+
+.route-preset__select {
+    min-width: 200px;
+    padding: 6px 8px;
+    background: var(--surface-input);
+    color: var(--text-primary);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    font: inherit;
+    font-size: 13px;
+    color-scheme: dark;
+}
+
+.route-preset__select:disabled {
+    opacity: .5;
+}
+
+/* Armed: a preset that differs from what's on air, waiting for Take. */
+.route-row--armed .route-preset__select {
+    border-color: #f59e0b;
+    box-shadow: 0 0 0 1px #f59e0b inset;
+}
+
+.route-take {
+    width: 1%;
+    white-space: nowrap;
+}
+
+.button--take {
+    padding: 7px 18px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border-strong);
+    background: transparent;
+    color: var(--text-faint);
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    font-size: 12px;
+    cursor: not-allowed;
+}
+
+.route-row--armed .button--take:not(:disabled) {
+    cursor: pointer;
+    color: #1a1204;
+    background: #f59e0b;
+    border-color: #f59e0b;
+}
+
+.route-row--armed .button--take:not(:disabled):hover {
+    background: #fbbf24;
+}
+
+.route-take .obj-result {
+    white-space: normal;
+    min-width: 160px;
+    max-width: 260px;
 }

@@ -1,0 +1,104 @@
+{# Router rows. Lock, tally, current source and take cells are swapped
+   out-of-band by takes, locks and polls; the preset picker never is, so an
+   armed preset survives a refresh. #}
+
+{% macro lock_cell(d, oob=false) -%}
+<td class="route-lock" id="route-lock-{{ d.id }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+    {% if d.lock %}
+    <button type="button" class="button button--action route-lock__btn route-lock__btn--on"
+            hx-post="{{ url_for('router.lock', channel_id=d.id) }}" hx-vals='{"unlock": "1"}' hx-swap="none"
+            title="Locked by {{ d.lock.user_email }} {{ d.lock.created_at|ago }}. Click to unlock.">🔒</button>
+    {% else %}
+    <button type="button" class="button button--action route-lock__btn"
+            hx-post="{{ url_for('router.lock', channel_id=d.id) }}" hx-swap="none"
+            title="Lock this destination so nobody can take on it">🔓</button>
+    {% endif %}
+</td>
+{%- endmacro %}
+
+{% macro tally_cell(d, oob=false) -%}
+<td class="route-tally" id="route-tally-{{ d.id }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+    <span class="badge badge--status badge--status--{{ d.channel.status }}"
+          title="Channel status: {{ status_labels[d.channel.status] }}">{{ status_labels[d.channel.status] }}</span>
+</td>
+{%- endmacro %}
+
+{% macro current_cell(d, oob=false) -%}
+<td class="route-current" id="route-current-{{ d.id }}" data-source-id="{{ d.source.id if d.source else '' }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+    {% if d.source %}
+    <div class="route-src">
+        <img class="obj-thumb" loading="lazy" alt="" src="{{ url_for('objects.preview', object_id=d.source.id) }}"
+             onerror="this.classList.add('obj-thumb--none')">
+        <div>
+            <a href="{{ url_for('objects.detail', object_id=d.source.id) }}" class="obj-link obj-link--{{ d.source.status }}">{{ d.source.name }}</a>
+            <div class="obj-name__meta"><span class="dot dot--{{ d.source.status }}"></span> {{ status_labels[d.source.status] }} · {{ d.source.subtype_label }}</div>
+        </div>
+    </div>
+    {% elif d.channel.relations.get('primary_source_id') %}
+    <span class="muted">source #{{ d.channel.relations.primary_source_id }} (not synced)</span>
+    {% else %}
+    <span class="muted">no source</span>
+    {% endif %}
+    {% if d.multi_source %}<div class="muted route-note">{{ d.source_count }} sources, managed in ZEN Master</div>{% endif %}
+</td>
+{%- endmacro %}
+
+{% macro preset_cell(d, sources) -%}
+<td class="route-preset">
+    <select class="route-preset__select" id="preset-{{ d.id }}" name="source_id"
+            aria-label="Source to route to {{ d.channel.name }}"
+            {% if d.multi_source %}disabled{% endif %}>
+        {% for s in sources %}
+        <option value="{{ s.id }}" data-name="{{ s.name }}"{% if d.source and s.id == d.source.id %} selected{% endif %}>
+            {{ s.name }}{% if s.status != 'good' %} · {{ status_labels[s.status] }}{% endif %}
+        </option>
+        {% endfor %}
+    </select>
+</td>
+{%- endmacro %}
+
+{% macro take_cell(d, outcome=none, oob=false) -%}
+<td class="route-take" id="route-take-{{ d.id }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+    <button type="button" class="button button--take"
+            hx-post="{{ url_for('router.take', channel_id=d.id) }}"
+            hx-include="#preset-{{ d.id }}, #global-dry-run-value"
+            hx-swap="none"
+            data-action="take"
+            data-dest="{{ d.channel.name }}"
+            data-outputs="{{ d.label }}"
+            data-on-air="{{ 1 if d.on_air else 0 }}"
+            data-blocked="{{ 1 if d.lock or d.multi_source else 0 }}"
+            {% if d.lock %}disabled title="Locked by {{ d.lock.user_email }}"{% elif d.multi_source %}disabled title="Several sources: change it in ZEN Master"{% endif %}>Take</button>
+    {% if outcome %}
+    <div class="obj-result obj-result--{{ 'ok' if outcome.ok else 'error' }}{% if outcome.dry_run %} obj-result--dry{% endif %}">
+        {{ outcome.message }}{% if outcome.status_code and not outcome.ok %} (HTTP {{ outcome.status_code }}){% endif %}
+    </div>
+    {% endif %}
+</td>
+{%- endmacro %}
+
+{% macro row(d, sources, outcome=none) -%}
+<tr class="route-row" id="route-{{ d.id }}" data-id="{{ d.id }}">
+    {{ lock_cell(d) }}
+    <td class="route-dest">
+        <a href="{{ url_for('objects.detail', object_id=d.channel.id) }}" class="obj-name__link">{{ d.channel.name }}</a>
+        <div class="route-dest__outputs" title="Fixed outputs of this destination">
+            {% if d.targets %}→ {% for t in d.targets %}<a href="{{ url_for('objects.detail', object_id=t.id) }}" class="obj-link obj-link--{{ t.status }}">{{ t.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+            {% else %}<span class="muted">no targets</span>{% endif %}
+        </div>
+    </td>
+    {{ tally_cell(d) }}
+    {{ current_cell(d) }}
+    {{ preset_cell(d, sources) }}
+    {{ take_cell(d, outcome) }}
+</tr>
+{%- endmacro %}
+
+{% macro oob(d, outcome=none) -%}
+<template>
+    {{ lock_cell(d, oob=true) }}
+    {{ tally_cell(d, oob=true) }}
+    {{ current_cell(d, oob=true) }}
+    {{ take_cell(d, outcome, oob=true) }}
+</template>
+{%- endmacro %}
