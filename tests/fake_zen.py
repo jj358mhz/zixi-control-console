@@ -89,6 +89,9 @@ class FakeZen:
         self.calls: list[tuple[str, str, Any]] = []
         self.fail: dict[tuple[str, str], tuple[int, str]] = {}
         self.preview = b"\xff\xd8fakejpeg"
+        # GET .../stats replies by path, and the query each stats call sent.
+        self.stats: dict[str, Any] = {}
+        self.stats_params: list[dict] = []
 
     # -- helpers --
     def _find(self, kind: str, subtype: str, zen_id: int) -> dict | None:
@@ -132,6 +135,11 @@ class FakeZen:
                         return FakeResponse(404, {"success": False, "message": "No target"})
                     row["passthrough_channel_id"] = ch
             return FakeResponse(200, {"success": True, "result": {}})
+        if method == "GET" and path.endswith("/stats"):
+            self.stats_params.append(dict(params))
+            if path not in self.stats:
+                return FakeResponse(404, {"success": False, "message": "No stats"})
+            return FakeResponse(200, {"success": True, "result": deepcopy(self.stats[path])})
         m = re.fullmatch(r"/sources/(\d+)/preview\.jpg", path)
         if m:
             return FakeResponse(200, content=self.preview, headers={"Content-Type": "image/jpeg"})

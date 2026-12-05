@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 import requests
 
+from app.timefmt import zen_timestamp
 from app.zen.catalog import (
     ASSIGNABLE_TARGET_SUBTYPES,
     CHANNEL_LIST_KEYS,
@@ -192,6 +194,13 @@ class ZenClient:
                 raise ZenAPIError(f"{subtype} targets can't be assigned to a channel")
             body[key] = list(ids)
         return self.request("PUT", "/targets/assignToChannel", json=body)
+
+    def stats(self, kind: str, subtype: str, zen_id: int, start: datetime, end: datetime) -> Any:
+        """GET .../stats for one source or target between two UTC times."""
+        return self.get(
+            object_path(kind, subtype, zen_id) + "/stats",
+            **{"from": zen_timestamp(start), "to": zen_timestamp(end)},
+        )
 
     def source_preview(self, zen_id: int) -> tuple[bytes, str]:
         """The source's preview thumbnail as (bytes, content type)."""

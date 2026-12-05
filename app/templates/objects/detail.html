@@ -53,6 +53,29 @@
     </div>
 </div>
 
+{% if has_stats %}
+<section class="stats" id="stats"
+         data-url="{{ url_for('objects.stats', object_id=obj.id) }}"
+         data-range="{{ default_range }}">
+    <div class="stats__head">
+        <h2>Statistics</h2>
+        <div class="seg" role="group" aria-label="Time range">
+            {% for key, (label, _) in stats_ranges.items() %}
+            <button type="button" class="seg__btn{% if key == default_range %} seg__btn--on{% endif %}"
+                    data-range="{{ key }}" aria-pressed="{{ 'true' if key == default_range else 'false' }}"
+                    title="Last {{ label }}">{{ key }}</button>
+            {% endfor %}
+        </div>
+        <span class="stats__status muted" aria-live="polite"></span>
+    </div>
+    <div class="stats__charts"></div>
+    <details class="stats__table">
+        <summary>Show as table</summary>
+        <div class="stats__table-wrap"></div>
+    </details>
+</section>
+{% endif %}
+
 {% for title, items in related %}
 <section class="detail-related">
     <h2>{{ title }} <span class="muted">({{ items|length }})</span></h2>
@@ -72,4 +95,5 @@
 
 {% block extra_head %}
 <script src="{{ url_for('static', filename='js/objects.js') }}"></script>
+{% if has_stats %}<script src="{{ url_for('static', filename='js/stats.js') }}" defer></script>{% endif %}
 {% endblock %}
