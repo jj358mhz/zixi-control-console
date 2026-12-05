@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 💄 Changed
+- **Sync logs channel and target groups it doesn't know.** `GET /channels`
+  and `GET /targets` group objects by type; a type ZEN Master adds later is
+  still skipped, but now with a warning in the container log instead of
+  silently.
+
 ## [0.0.1] - 2026-12-05
 
 ### 🚀 Added
