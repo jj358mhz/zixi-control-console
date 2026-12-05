@@ -5,8 +5,37 @@
 {% macro status_cell(o, oob=false) -%}
 <td class="obj-status" id="status-{{ o.id }}"{% if oob %} hx-swap-oob="true"{% endif %}>
     <span class="badge badge--status badge--status--{{ o.status }}" title="generalStatus: {{ o.status }}">{{ status_labels[o.status] }}</span>
-    {% if o.muted %}<span class="badge badge--muted" title="Notifications muted in ZEN Master">Muted</span>{% endif %}
+    {% if o.muted %}<span class="badge badge--muted" title="Notifications muted in ZEN Master">Muted</span>
+        {%- set until = o.muted_until_utc %}
+        {%- if until %}<div class="mute-until">until {{ local_time(until) }} · {{ until|until }}</div>{% endif %}
+    {%- endif %}
 </td>
+{%- endmacro %}
+
+{# A UTC time the browser rewrites in the viewer's own time zone. #}
+{% macro local_time(ts) -%}
+<time datetime="{{ ts.strftime('%Y-%m-%dT%H:%M:%SZ') }}" data-local-time>{{ ts.strftime('%H:%M') }} UTC</time>
+{%- endmacro %}
+
+{% macro mute_menu(o) -%}
+<details class="mute-menu">
+    <summary class="button button--action" title="Mute for a set time">⏱</summary>
+    <div class="mute-menu__panel">
+        <div class="mute-menu__title">Mute for</div>
+        {% for minutes, label in mute_durations.items() %}
+        <button type="button" class="mute-menu__item"
+                hx-post="{{ url_for('objects.action', object_id=o.id) }}"
+                hx-vals='{"action": "mute", "minutes": "{{ minutes }}"}'
+                hx-include="#global-dry-run-value"
+                hx-swap="none">{{ label }}</button>
+        {% endfor %}
+        <div class="mute-menu__title">Mute until</div>
+        <div class="mute-menu__custom">
+            <input type="datetime-local" class="mute-menu__until" aria-label="Unmute at">
+            <button type="button" class="button button--action" data-mute-until="{{ o.id }}">Mute</button>
+        </div>
+    </div>
+</details>
 {%- endmacro %}
 
 {% macro obj_link(o) -%}
@@ -58,6 +87,7 @@
                     {% if a.confirm %}data-confirm="{{ a.label }} {{ o.kind_label|lower }} “{{ o.name }}”?"{% endif %}>
                 <span class="button__label">{{ a.label }}</span>
             </button>
+            {% if name == 'mute' %}{{ mute_menu(o) }}{% endif %}
         {% endfor %}
         <button type="button" class="button button--action"
                 hx-post="{{ url_for('objects.refresh', object_id=o.id) }}"

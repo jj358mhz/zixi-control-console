@@ -151,6 +151,9 @@ class FakeZen:
                     row["generalStatus"] = "good" if json["is_enabled"] else "disabled"
                 if "muted" in json:
                     row["active_mute"] = bool(json["muted"])
+                    # A mute without an end, or an unmute, clears any old end.
+                    if not json["muted"] or "muted_until" not in json:
+                        row["muted_until"] = None
             return FakeResponse(200, {"success": True, "result": deepcopy(row)})
         return FakeResponse(404, {"success": False, "message": f"No route {method} {path}"})
 

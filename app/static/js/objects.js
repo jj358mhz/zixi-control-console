@@ -43,7 +43,65 @@
         });
     });
 
+    // ---- Timed mute ----
+    // UTC times the server renders, shown in the viewer's own time zone.
+    function localizeTimes() {
+        document.querySelectorAll('time[data-local-time]').forEach(el => {
+            const d = new Date(el.dateTime);
+            if (isNaN(d)) return;
+            const sameDay = d.toDateString() === new Date().toDateString();
+            el.textContent = d.toLocaleString([], sameDay
+                ? {hour: 'numeric', minute: '2-digit'}
+                : {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+            el.title = d.toLocaleString([], {dateStyle: 'full', timeStyle: 'long'});
+        });
+    }
+    document.addEventListener('htmx:afterSettle', localizeTimes);
+    document.addEventListener('htmx:oobAfterSwap', localizeTimes);
+
+    // The panel is position: fixed (its table clips overflow), so place it
+    // under its button on open, right edges lined up, and flip it above the
+    // button when there's no room below. Scrolling closes it.
+    document.addEventListener('toggle', e => {
+        const menu = e.target;
+        if (!menu.matches || !menu.matches('.mute-menu') || !menu.open) return;
+        const btn = menu.querySelector('summary').getBoundingClientRect();
+        const panel = menu.querySelector('.mute-menu__panel');
+        const h = panel.offsetHeight;
+        const below = btn.bottom + 4 + h <= window.innerHeight;
+        panel.style.top = (below ? btn.bottom + 4 : Math.max(4, btn.top - 4 - h)) + 'px';
+        panel.style.left = Math.max(4, btn.right - panel.offsetWidth) + 'px';
+    }, true);
+    window.addEventListener('scroll', () => {
+        document.querySelectorAll('.mute-menu[open]').forEach(m => { m.open = false; });
+    }, {passive: true});
+
+    // A pick in the mute menu closes it.
+    document.addEventListener('click', e => {
+        if (e.target.closest('.mute-menu__item')) e.target.closest('details').open = false;
+        document.querySelectorAll('.mute-menu[open]').forEach(menu => {
+            if (!menu.contains(e.target)) menu.open = false;
+        });
+    });
+
+    // "Mute until": the browser knows the viewer's time zone, so it sends UTC.
+    document.addEventListener('click', e => {
+        const btn = e.target.closest('[data-mute-until]');
+        if (!btn) return;
+        const input = btn.closest('.mute-menu__custom').querySelector('.mute-menu__until');
+        const when = input.value ? new Date(input.value) : null;
+        if (!when || isNaN(when)) { input.focus(); return; }
+        btn.closest('details').open = false;
+        htmx.ajax('POST', `/objects/${btn.dataset.muteUntil}/action`, {
+            values: {action: 'mute', until: when.toISOString(), dry_run: isDryRun() ? '1' : '0'},
+            swap: 'none',
+            source: btn.closest('.obj-row') || btn,
+        });
+    });
+
     document.addEventListener('DOMContentLoaded', function () {
+        localizeTimes();
+
         // ---- Dry-run ----
         const dryRunCb = document.getElementById('global-dry-run');
         const dryRunValue = document.getElementById('global-dry-run-value');
@@ -168,9 +226,12 @@
                     `${names}${more}`, 'button--confirm--' + action);
                 if (!ok) return;
             }
+            const values = {action, dry_run: isDryRun() ? '1' : '0'};
+            const muteFor = document.getElementById('batch-mute-for');
+            if (action === 'mute' && muteFor && muteFor.value) values.minutes = muteFor.value;
             btn.disabled = true;
             await runBatch(targets, row => htmx.ajax('POST', `/objects/${row.dataset.id}/action`, {
-                values: {action, dry_run: isDryRun() ? '1' : '0'},
+                values,
                 swap: 'none',
                 source: row,
             }));

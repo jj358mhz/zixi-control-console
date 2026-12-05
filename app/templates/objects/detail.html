@@ -36,7 +36,7 @@
             <dt>Type</dt><dd>{{ obj.kind_label }} · {{ obj.subtype_label }}</dd>
             <dt>ZEN ID</dt><dd class="mono">{{ obj.zen_id }}</dd>
             <dt>Enabled</dt><dd>{{ 'Yes' if obj.is_enabled else 'No' }}</dd>
-            <dt>Notifications</dt><dd>{{ 'Muted' if obj.muted else 'On' }}</dd>
+            <dt>Notifications</dt><dd>{% if not obj.muted %}On{% elif obj.muted_until_utc %}Muted until {{ cells.local_time(obj.muted_until_utc) }} ({{ obj.muted_until_utc|until }}){% else %}Muted{% endif %}</dd>
             <dt>Updated in ZEN</dt><dd class="mono">{{ obj.zen_updated_at or '—' }}</dd>
             <dt>Last seen</dt><dd>{{ obj.last_seen_at|ago }}</dd>
         </dl>

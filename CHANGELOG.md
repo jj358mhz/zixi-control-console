@@ -6,6 +6,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-05
+
+### 🚀 Added
+- **Timed mute.** A ⏱ menu next to **Mute** mutes a source, channel or target
+  for 15 minutes, 1 hour, 4 hours or 24 hours, or until a date and time you
+  pick (up to 30 days). The console sends ZEN Master's `muted_until`, and ZEN
+  Master unmutes the object when the time comes. The batch bar has the same
+  choice next to its Mute button.
+  ([#4](https://github.com/jj358mhz/zixi-control-console/issues/4))
+- The **Muted** badge shows when a timed mute ends, in your own time zone,
+  with a countdown ("until 11:25 AM · in 59m"). The detail page shows it too.
+
+### 💄 Changed
+- Timed mutes show in the audit log as `mute until <time>Z`.
+- A database migration adds `zen_objects.muted_until`; it runs on start.
+
 ## [0.0.2] - 2026-12-05
 
 ### 🐛 Fixed
@@ -39,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deploy to the Utility Pi** on push to `main` and on version tags.
 
 
-[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.2...HEAD
+[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.3...HEAD
+[0.0.3]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.2...v0.0.3
 [0.0.2]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.1...v0.0.2
 [0.0.1]: https://github.com/jj358mhz/zixi-control-console/releases/tag/v0.0.1

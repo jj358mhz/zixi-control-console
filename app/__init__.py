@@ -53,6 +53,7 @@ def create_app(config: Config | None = None) -> Flask:
 
     app.before_request(sign_in_from_gate)
 
+    from app.objects.service import MUTE_DURATIONS
     from app.zen.catalog import KIND_LABELS, STATUS_LABELS
 
     @app.context_processor
@@ -61,11 +62,13 @@ def create_app(config: Config | None = None) -> Flask:
             "app_version": APP_VERSION,
             "kind_labels": KIND_LABELS,
             "status_labels": STATUS_LABELS,
+            "mute_durations": MUTE_DURATIONS,
         }
 
-    from app.timefmt import fmt_ago
+    from app.timefmt import fmt_ago, fmt_until
 
     app.add_template_filter(fmt_ago, "ago")
+    app.add_template_filter(fmt_until, "until")
 
     # First-run bootstrap (idempotent — skips if users already exist)
     bootstrap_admin(app)

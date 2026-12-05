@@ -22,7 +22,7 @@ HTMX, SQLite, no build step.
   alerts. Refreshes every 30 s.
 - 📥 **Sources / 🔀 Channels / 📤 Targets**: one page per kind, grouped by
   account, worst status first. Each row shows:
-    - a status pill and a Muted badge
+    - a status pill and a Muted badge, with when a timed mute ends
     - its links: a source's channels, a channel's sources and targets by status,
       a target's channel
     - its active alerts
@@ -30,7 +30,9 @@ HTMX, SQLite, no build step.
   You can filter as you type, filter by status with chips, and collapse
   account sections.
 - 🎛️ **Actions**: **Enable / Disable** (asks for confirmation), **Mute /
-  Unmute**, **↻ Refresh** from ZEN, and **ZEN ↗** to open the object in ZEN
+  Unmute**, **⏱ timed mute** (15 minutes, 1 hour, 4 hours, 24 hours, or until
+  a date and time you pick, up to 30 days; ZEN Master unmutes it then),
+  **↻ Refresh** from ZEN, and **ZEN ↗** to open the object in ZEN
   Master. Results show inline with no page reload.
 - ✅ **Batch operations**: checkboxes with shift-click ranges and section
   select-all. A floating action bar runs any action on the selection, four
@@ -83,7 +85,7 @@ gate (`slicer-tools` group), at **[zixi.telcomjj.com](https://zixi.telcomjj.com)
 |------------------------------------------------|---------------------------------|
 | `GET /sources`, `/channels`, `/targets` (paged) | Sync                           |
 | `GET /sources/{id}`, `/channels/{type}/{id}`, `/targets/{type}/{id}` | Refresh |
-| `PUT` the same paths with `is_enabled` / `muted` | Enable, Disable, Mute, Unmute |
+| `PUT` the same paths with `is_enabled` / `muted` / `muted_until` | Enable, Disable, Mute, timed Mute, Unmute |
 | `PUT /targets/assignToChannel`                 | Assign to channel               |
 | `GET /sources/{id}/preview.jpg`                | Thumbnails (cached 10 s)        |
 
@@ -209,7 +211,6 @@ Release notes use the CHANGELOG section's headings (🚀 Added, 💄 Changed, �
 ## 🛣️ Next up
 
 - Per-object stats charts (`/sources/{id}/stats`, `/targets/{type}/{id}/stats`)
-- Mute for a set time (`muted_until`)
 - Create / edit sources and targets from the spec's per-type create endpoints
 - SCTE-35 insertion on sources (`POST /sources/{id}/scte35`)
 - Live events, clusters and broadcasters

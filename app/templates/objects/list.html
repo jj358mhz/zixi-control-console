@@ -105,6 +105,12 @@
             <button type="button" class="button button--action button--action--{{ name }}"
                     data-batch-action="{{ name }}"
                     {% if actions[name].confirm %}data-batch-confirm="1"{% endif %}>{{ actions[name].label }}</button>
+            {% if name == 'mute' %}
+            <select id="batch-mute-for" class="batch-bar__select" aria-label="Mute for" title="How long Mute lasts">
+                <option value="">indefinitely</option>
+                {% for minutes, label in mute_durations.items() %}<option value="{{ minutes }}">for {{ label }}</option>{% endfor %}
+            </select>
+            {% endif %}
             {% endfor %}
             <button type="button" class="button button--action" data-batch-refresh>Refresh</button>
             {% if kind == 'target' %}
