@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-05
+
+### 🐛 Fixed
+- **Channels and targets show up.** The real ZEN Master returns every group
+  empty from `GET /channels` and `GET /targets` when `page` or `pageSize` is
+  sent, although the spec lists both, so the console saw no channels or
+  targets at all. Those two lists are now fetched in one call without paging.
+  `GET /sources` pages as before. The test double now behaves the same way.
+  ([#8](https://github.com/jj358mhz/zixi-control-console/issues/8))
+
 ## [0.0.1] - 2026-12-05
 
 ### 🚀 Added
@@ -29,5 +39,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deploy to the Utility Pi** on push to `main` and on version tags.
 
 
-[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.1...HEAD
+[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.2...HEAD
+[0.0.2]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.1...v0.0.2
 [0.0.1]: https://github.com/jj358mhz/zixi-control-console/releases/tag/v0.0.1
