@@ -94,6 +94,16 @@ class FakeZen:
         self.stats_params: list[dict] = []
         # SCTE-35: what GET /scte35 returns, and the query it was sent.
         self.scte35_log: list[dict] = []
+        # Lists behind the form pickers, by path.
+        self.lookups: dict[str, list[dict]] = {
+            "/clusters": [{"id": 7, "name": "us-east"}],
+            "/broadcasters": [{"id": 70, "name": "bx-1"}],
+            "/tags": [{"id": 3, "name": "ops"}, {"id": 4, "name": "csl"}],
+            "/events/profiles": [],
+            "/transcoding_profiles": [],
+            "/aws_accounts": [],
+        }
+        self.next_id = 500
         self.scte35_params: list[dict] = []
 
     # -- helpers --
@@ -138,6 +148,31 @@ class FakeZen:
                         return FakeResponse(404, {"success": False, "message": "No target"})
                     row["passthrough_channel_id"] = ch
             return FakeResponse(200, {"success": True, "result": {}})
+        if method == "GET" and path in self.lookups:
+            return FakeResponse(200, {"success": True, "result": deepcopy(self.lookups[path])})
+        m = re.fullmatch(r"/(sources|targets|channels)/([A-Za-z_]+)", path)
+        if method == "POST" and m and m.group(2) != "assignToChannel":
+            self.next_id += 1
+            row = {
+                "id": self.next_id,
+                "generalStatus": "pending",
+                "is_enabled": 1,
+                "muted": 0,
+                "activeStates": [],
+                **json,
+            }
+            kind, typ = m.group(1), m.group(2)
+            if kind == "sources":
+                self.sources.append(row)
+            elif kind == "targets":
+                key = {v: k for k, v in TARGET_LIST_KEYS.items()}.get(typ, typ)
+                self.targets.setdefault(key, []).append(row)
+            else:
+                key = {"passthrough": "delivery", "transcoded": "adaptive"}.get(typ, typ)
+                if typ == "passthrough" and json.get("sources"):
+                    row["source_id"] = json["sources"][0]["source_id"]
+                self.channels.setdefault(key, []).append(row)
+            return FakeResponse(200, {"success": True, "result": deepcopy(row)})
         m = re.fullmatch(r"/sources/(\d+)/scte35", path)
         if method == "POST" and m:
             if self._find("sources", "", int(m.group(1))) is None:
@@ -163,6 +198,13 @@ class FakeZen:
             row = self._find(kind, subtype, zen_id)
             if row is None:
                 return FakeResponse(404, {"success": False, "message": "Not found"})
+            if method == "DELETE":
+                if row.get("termination_protection"):
+                    return FakeResponse(400, {"success": False, "message": "Protected"})
+                for rows in [self.sources, *self.channels.values(), *self.targets.values()]:
+                    if row in rows:
+                        rows.remove(row)
+                return FakeResponse(200, {"success": True, "result": {}})
             if method == "PUT":
                 for k, v in json.items():
                     row[k] = int(v) if isinstance(v, bool) else v

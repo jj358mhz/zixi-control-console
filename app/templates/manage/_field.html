@@ -1,0 +1,65 @@
+{# One generated form field. `f` comes from form_schemas.json via app.zen.forms. #}
+{% macro field(f, value, error, lookups, mode) -%}
+{% set fid = 'f-' ~ f.name %}
+{% set fname = 'f:' ~ f.name %}
+{% set options = lookups.get(f.lookup) if f.lookup else none %}
+<div class="mf{% if error %} mf--error{% endif %}">
+    <label class="mf__label" for="{{ fid }}">{{ f.label }}{% if f.required and mode == 'create' %} <span class="mf__req" title="Required">*</span>{% endif %}
+        <span class="mf__name mono">{{ f.name }}</span></label>
+
+    {% if f.const is defined and f.const is not none %}
+        <input type="hidden" name="{{ fname }}" value="{{ f.const }}">
+        <div class="mf__const mono">{{ f.const }} <span class="muted">· fixed for this type</span></div>
+
+    {% elif f.type == 'boolean' %}
+        <select id="{{ fid }}" name="{{ fname }}" class="mf__input">
+            {% if not (f.required and mode == 'create') %}<option value=""{% if value == '' %} selected{% endif %}>{{ '— unchanged —' if mode == 'update' else '— ZEN Master default —' }}</option>{% endif %}
+            <option value="1"{% if value == '1' %} selected{% endif %}>Yes</option>
+            <option value="0"{% if value == '0' %} selected{% endif %}>No</option>
+        </select>
+
+    {% elif f.type == 'enum' %}
+        <select id="{{ fid }}" name="{{ fname }}" class="mf__input">
+            {% if not (f.required and mode == 'create') %}<option value="">—</option>{% endif %}
+            {% for e in f.enum %}<option value="{{ e }}"{% if value|string == e|string %} selected{% endif %}>{{ e }}</option>{% endfor %}
+        </select>
+
+    {% elif f.type == 'source_pick' or (options is not none and options is not string and f.type in ('integer', 'string')) %}
+        {% set opts = lookups.get('sources') if f.type == 'source_pick' else options %}
+        <select id="{{ fid }}" name="{{ fname }}" class="mf__input">
+            <option value="">—</option>
+            {% for v, l in f.choices or [] %}<option value="{{ v }}"{% if value|string == v|string %} selected{% endif %}>{{ v }} · {{ l }}</option>{% endfor %}
+            {% for v, l in opts or [] %}<option value="{{ v }}"{% if value|string == v|string %} selected{% endif %}>{{ l }}</option>{% endfor %}
+            {% if value and value|string not in ((opts or [])|map('first')|map('string')|list + (f.choices or [])|map('first')|map('string')|list) %}
+            <option value="{{ value }}" selected>#{{ value }} (not in the list)</option>{% endif %}
+        </select>
+
+    {% elif f.type == 'int_list' and options is not none and options is not string %}
+        <select id="{{ fid }}" name="{{ fname }}" class="mf__input" multiple size="{{ [[options|length, 6]|min, 3]|max }}">
+            {% for v, l in options %}<option value="{{ v }}"{% if v|string in (value or []) %} selected{% endif %}>{{ l }}</option>{% endfor %}
+        </select>
+
+    {% elif f.type == 'int_list' %}
+        <input id="{{ fid }}" name="{{ fname }}" class="mf__input mono" value="{{ (value or [])|join(', ') }}" placeholder="IDs, comma-separated">
+
+    {% elif f.type in ('json', 'str_list') %}
+        <textarea id="{{ fid }}" name="{{ fname }}" class="mf__input mono" rows="{{ 4 if f.type == 'json' else 3 }}"
+                  spellcheck="false" placeholder="{{ 'JSON' if f.type == 'json' else 'One per line' }}">{{ value }}</textarea>
+
+    {% elif f.secret %}
+        <input id="{{ fid }}" name="{{ fname }}" type="password" class="mf__input" autocomplete="new-password"
+               placeholder="{{ 'unchanged' if mode == 'update' else '' }}">
+
+    {% else %}
+        <input id="{{ fid }}" name="{{ fname }}" class="mf__input"
+               {% if f.type in ('integer', 'number') %}type="number"{% if f.type == 'number' %} step="any"{% endif %}{% if f.min is defined %} min="{{ f.min }}"{% endif %}{% if f.max is defined %} max="{{ f.max }}"{% endif %}{% else %}type="text"{% endif %}
+               {% if f.choices %}list="{{ fid }}-choices"{% endif %}
+               value="{{ value }}">
+        {% if f.choices %}<datalist id="{{ fid }}-choices">{% for v, l in f.choices %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</datalist>{% endif %}
+    {% endif %}
+
+    {% if options is string %}<div class="mf__warn">{{ options }} Enter the ID instead.</div>{% endif %}
+    {% if error %}<div class="mf__error">{{ error }}</div>{% endif %}
+    {% if f.help %}<div class="mf__help">{{ f.help }}</div>{% endif %}
+</div>
+{%- endmacro %}

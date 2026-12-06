@@ -26,6 +26,9 @@ def app(monkeypatch, tmp_path):
     # Per-worker caches outlive an app; start each test empty.
     object_routes._PREVIEW_CACHE.clear()
     object_routes._STATS_CACHE.clear()
+    from app.zen import forms as zen_forms
+
+    zen_forms._LOOKUP_CACHE.clear()
 
     flask_app = create_app()
     with flask_app.app_context():

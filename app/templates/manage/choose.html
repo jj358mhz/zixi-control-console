@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title_suffix %} — New {{ kinds[kind].one|lower }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>New {{ kinds[kind].one|lower }}</h1>
+        <p class="muted page-header__sub">{% if clone %}Pick the type to copy it as.{% else %}Pick a type. The form is built from the ZEN Master API spec.{% endif %}</p>
+    </div>
+</div>
+<nav class="seg choose__kinds" aria-label="Kind">
+    {% for k, l in kinds.items() %}
+    <a class="seg__btn{% if k == kind %} seg__btn--on{% endif %}" href="{{ url_for('manage.choose', kind=k, account=account_id) }}">{{ l.one }}</a>
+    {% endfor %}
+</nav>
+<div class="choose__grid">
+    {% for key, label in types %}
+    <a class="card choose__type" href="{{ url_for('manage.create', kind=kind, type_key=key, account=account_id, clone=clone) }}">
+        <strong>{{ label }}</strong><span class="mono muted">{{ key }}</span>
+    </a>
+    {% endfor %}
+</div>
+{% endblock %}

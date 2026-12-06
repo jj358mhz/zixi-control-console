@@ -6,6 +6,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.7] - 2026-12-06
+
+### 🚀 Added
+- **Create** sources, channels and targets: **New** on each list page picks
+  one of 45 types. The forms are generated from the ZEN Master API spec
+  (2026.04.07), so required fields, enums, ranges, fixed values (such as
+  `protocol` = `srt`) and help text match what the API expects. Clusters,
+  broadcasters, tags, event profiles, transcoding profiles and sources are
+  chosen from lists loaded from ZEN Master; if a list can't load, the field
+  takes an ID instead.
+  ([#5](https://github.com/jj358mhz/zixi-control-console/issues/5))
+- **Edit** any source, channel or target. The form is prefilled from ZEN
+  Master, blank or unchanged fields aren't sent, and a review page shows each
+  change as before → after.
+- **Copy** an object into a new one, prefilled from the original with
+  `-copy` added to the name. ZEN Master doesn't allow renaming a source, so
+  this is how to give one a new name.
+- **Delete** (admins only) asks for the object's name to be typed, refuses
+  when ZEN Master's termination protection is on, and marks it gone in the
+  console.
+- Every create, edit and delete has a review step, honours dry-run, and is
+  audited with the request body. Passwords and other secrets are masked in
+  both the request and ZEN Master's reply.
+- `scripts/build_form_schemas.py` regenerates `app/zen/form_schemas.json`
+  when Zixi publishes a new spec.
+
 ## [0.0.6] - 2026-12-06
 
 ### 🚀 Added
@@ -120,7 +146,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deploy to the Utility Pi** on push to `main` and on version tags.
 
 
-[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.6...HEAD
+[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.7...HEAD
+[0.0.7]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.3...v0.0.4
