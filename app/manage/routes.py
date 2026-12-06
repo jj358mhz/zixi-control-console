@@ -48,7 +48,9 @@ def _account(account_id: int | None) -> ZenAccount:
     return account
 
 
-def _render_form(spec, account, values, *, errors=None, obj=None, clone_of=None, status=200):
+def _render_form(
+    spec, account, values, *, errors=None, obj=None, clone_of=None, copied_secrets=(), status=200
+):
     sources = objects_query(current_user, SOURCE).filter(ZenObject.account_id == account.id)
     lookups = forms.lookup_options(
         client_for(account),
@@ -75,6 +77,7 @@ def _render_form(spec, account, values, *, errors=None, obj=None, clone_of=None,
             rest=rest,
             obj=obj,
             clone_of=clone_of,
+            copied_secrets=list(copied_secrets),
             types=forms.create_types(spec.kind) if spec.mode == "create" else [],
             spec_version=forms.schemas()["spec_version"],
         ),
@@ -119,6 +122,7 @@ def create(kind: str, type_key: str):
     if request.method == "GET":
         values = {f["name"]: forms.display_value(f, f.get("default")) for f in spec.fields}
         clone_of = None
+        copied_secrets: list[str] = []
         clone_id = request.args.get("clone", type=int)
         if clone_id:
             clone_of = _object(clone_id)
@@ -129,9 +133,11 @@ def create(kind: str, type_key: str):
             except ZenAPIError as e:
                 flash(f"Couldn't read {clone_of.name} to copy it: {e}", "error")
                 row = {}
-            values = forms.clone_values(spec, row) if row else values
+            if row:
+                values = forms.clone_values(spec, row)
+                copied_secrets = forms.secrets_set(spec, row)
             account = clone_of.account
-        return _render_form(spec, account, values, clone_of=clone_of)
+        return _render_form(spec, account, values, clone_of=clone_of, copied_secrets=copied_secrets)
 
     values = forms.submitted(request.form, spec)
     try:

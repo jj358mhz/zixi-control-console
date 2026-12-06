@@ -209,6 +209,21 @@ def test_copy_opens_a_prefilled_create_form(admin_client, account, zen):
     assert "Copy of cam-1" in html
 
 
+def test_copy_says_passwords_are_not_copied(admin_client, account, zen):
+    zen.targets["srt"][0].update(password="hunter2", encryption="aes256", port=45499, latency=1000)
+    t = obj("target", 100)
+    resp = admin_client.get(f"/objects/{t.id}/clone")
+    html = admin_client.get(resp.headers["Location"]).get_data(as_text=True)
+    assert "hunter2" not in html
+    assert "Passwords aren't copied." in html and '<span class="mono">password</span>' in html
+    assert "Set on the original, but passwords aren't copied." in html
+    assert 'value="aes256"' in html or ">aes256<" in html
+
+    zen.targets["srt"][0]["password"] = None
+    html = admin_client.get(resp.headers["Location"]).get_data(as_text=True)
+    assert "Passwords aren't copied." not in html
+
+
 def test_copy_of_unknown_type_asks_for_one(admin_client, account, zen):
     zen.sources[0]["protocol"] = "mystery"
     s = obj("source", 1)
