@@ -452,6 +452,13 @@ def guess_create_type(kind: str, subtype: str, row: dict[str, Any]) -> str | Non
     return SOURCE_TYPE_GUESS.get(protocol)
 
 
+def secrets_set(spec: FormSpec, row: dict[str, Any]) -> list[str]:
+    """Secret fields the object has a value for: Copy leaves these blank."""
+    return [
+        f["name"] for f in spec.fields if f.get("secret") and row.get(f["name"]) not in (None, "")
+    ]
+
+
 def clone_values(spec: FormSpec, row: dict[str, Any]) -> dict[str, Any]:
     """Create-form values copied from an existing object; the name gets '-copy'."""
     values = current_values(spec, row)

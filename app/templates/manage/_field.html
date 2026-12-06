@@ -1,5 +1,5 @@
 {# One generated form field. `f` comes from form_schemas.json via app.zen.forms. #}
-{% macro field(f, value, error, lookups, mode) -%}
+{% macro field(f, value, error, lookups, mode, copied=false) -%}
 {% set fid = 'f-' ~ f.name %}
 {% set fname = 'f:' ~ f.name %}
 {% set options = lookups.get(f.lookup) if f.lookup else none %}
@@ -48,7 +48,8 @@
 
     {% elif f.secret %}
         <input id="{{ fid }}" name="{{ fname }}" type="password" class="mf__input" autocomplete="new-password"
-               placeholder="{{ 'unchanged' if mode == 'update' else '' }}">
+               placeholder="{{ 'unchanged' if mode == 'update' else ('enter it again' if copied else '') }}">
+        {% if copied %}<div class="mf__copied">Set on the original, but passwords aren't copied. Enter it again.</div>{% endif %}
 
     {% else %}
         <input id="{{ fid }}" name="{{ fname }}" class="mf__input"

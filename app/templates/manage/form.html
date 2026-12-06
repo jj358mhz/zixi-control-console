@@ -45,10 +45,18 @@
     </div>
     {% endif %}
 
+    {% if copied_secrets %}
+    <div class="mform__notice" role="note">
+        <strong>Passwords aren't copied.</strong> {{ clone_of.name }} has
+        {% for n in copied_secrets %}<span class="mono">{{ n }}</span>{{ ', ' if not loop.last }}{% endfor %} set.
+        Enter {{ 'it' if copied_secrets|length == 1 else 'them' }} again below, or the copy won't connect the same way.
+    </div>
+    {% endif %}
+
     <section class="card mform__group">
         <h2>{{ 'Common fields' if spec.mode == 'update' else 'Required' }}</h2>
         <div class="mform__fields">
-        {% for f in common %}{{ field(f, values.get(f.name, ''), errors.get(f.name), lookups, spec.mode) }}{% else %}
+        {% for f in common %}{{ field(f, values.get(f.name, ''), errors.get(f.name), lookups, spec.mode, f.name in copied_secrets) }}{% else %}
         <p class="muted">None for this type.</p>{% endfor %}
         </div>
     </section>
@@ -59,7 +67,7 @@
         <input type="search" class="mf__input mform__filter" placeholder="Filter fields…" aria-label="Filter fields"
                oninput="const q=this.value.toLowerCase();this.closest('details').querySelectorAll('.mf').forEach(el=>{el.hidden=q&&!el.textContent.toLowerCase().includes(q)})">
         <div class="mform__fields">
-        {% for f in rest %}{{ field(f, values.get(f.name, ''), errors.get(f.name), lookups, spec.mode) }}{% endfor %}
+        {% for f in rest %}{{ field(f, values.get(f.name, ''), errors.get(f.name), lookups, spec.mode, f.name in copied_secrets) }}{% endfor %}
         </div>
     </details>
 

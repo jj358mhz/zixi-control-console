@@ -2431,3 +2431,19 @@ textarea.mf__input {
     line-height: 1.45;
     white-space: pre;
 }
+
+.mform__notice {
+    margin-bottom: 14px;
+    padding: 10px 14px;
+    border: 1px solid rgba(230, 160, 60, .45);
+    border-left-width: 3px;
+    border-radius: var(--radius);
+    background: rgba(230, 160, 60, .08);
+    font-size: 13px;
+}
+
+.mf__copied {
+    margin-top: 4px;
+    font-size: 12px;
+    color: #e6b366;
+}
