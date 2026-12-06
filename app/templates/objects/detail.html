@@ -29,6 +29,16 @@
         <img class="detail-thumb" alt="Preview of {{ obj.name }}"
              src="{{ url_for('objects.preview', object_id=obj.id) }}"
              onerror="this.classList.add('obj-thumb--none')">
+        <div class="play" data-play-url="{{ url_for('objects.play', object_id=obj.id) }}">
+            <button type="button" class="button button--primary" data-play="open"
+                    title="Open ZEN Master's signed zixi:// link in VLC">▶ Play in VLC</button>
+            <button type="button" class="btn-ghost" data-play="copy"
+                    title="Copy the link, to paste into VLC's Open Network Stream">Copy link</button>
+            <label class="checkbox-row" title="Use the broadcaster's private IP (from inside its network or over VPN)">
+                <input type="checkbox" data-play-private> Private IP</label>
+            <span class="play__status muted" aria-live="polite"></span>
+        </div>
+        <p class="muted play__hint">Needs VLC with Zixi's VLC plugin. The link carries a sign-in token: don't share it.</p>
         {% endif %}
         <table class="data-table obj-table">
             {{ cells.table_head(obj.kind, selectable=false) }}
