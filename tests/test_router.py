@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from app.models import AuditEvent, RouteLock, ZenObject, db
 from app.zen.sync import sync_account
 
@@ -37,7 +39,9 @@ def test_take_routes_the_source(admin_client, account, zen):
     )
     html = resp.get_data(as_text=True)
     assert "Routed cam-2." in html
-    assert f'id="route-current-{c.id}" data-source-id="{s2.id}" hx-swap-oob="true"' in html
+    assert re.search(
+        rf'id="route-current-{c.id}" data-source-id="{s2.id}"[^>]*hx-swap-oob="true"', html
+    )
     db.session.refresh(c)
     assert c.relations["primary_source_id"] == 2
     # Targets are never part of a take.
@@ -202,3 +206,9 @@ def test_sync_reads_the_primary_source(app, account, zen):
     sync_account(account)
     rel = obj("channel", 10).relations
     assert rel["primary_source_id"] == 2 and rel["source_ids"] == [1, 2]
+
+
+def test_headers_carry_the_zixi_names(admin_client, account):
+    html = admin_client.get("/router").get_data(as_text=True)
+    for term in ("channel → targets", "channel status", "next source"):
+        assert f'<span class="th-zixi">{term}</span>' in html

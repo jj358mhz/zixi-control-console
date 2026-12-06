@@ -2015,6 +2015,17 @@ body.dry-run .site-main::before {
     font-size: 13px;
 }
 
+/* Zixi's name for each router column, under the router term. */
+.th-zixi {
+    display: block;
+    margin-top: 2px;
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: .02em;
+    text-transform: none;
+    color: var(--text-faint);
+}
+
 .router-table td {
     vertical-align: middle;
 }

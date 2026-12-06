@@ -24,7 +24,7 @@
 {%- endmacro %}
 
 {% macro current_cell(d, oob=false) -%}
-<td class="route-current" id="route-current-{{ d.id }}" data-source-id="{{ d.source.id if d.source else '' }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+<td class="route-current" id="route-current-{{ d.id }}" data-source-id="{{ d.source.id if d.source else '' }}" title="On air = the ZEN source this channel uses now"{% if oob %} hx-swap-oob="true"{% endif %}>
     {% if d.source %}
     <div class="route-src">
         <img class="obj-thumb" loading="lazy" alt="" src="{{ url_for('objects.preview', object_id=d.source.id) }}"
@@ -44,7 +44,7 @@
 {%- endmacro %}
 
 {% macro preset_cell(d, sources) -%}
-<td class="route-preset">
+<td class="route-preset" title="Preset = the ZEN source Take switches the channel to">
     <select class="route-preset__select" id="preset-{{ d.id }}" name="source_id"
             aria-label="Source to route to {{ d.channel.name }}"
             {% if d.multi_source %}disabled{% endif %}>
@@ -81,8 +81,9 @@
 <tr class="route-row" id="route-{{ d.id }}" data-id="{{ d.id }}">
     {{ lock_cell(d) }}
     <td class="route-dest">
-        <a href="{{ url_for('objects.detail', object_id=d.channel.id) }}" class="obj-name__link">{{ d.channel.name }}</a>
-        <div class="route-dest__outputs" title="Fixed outputs of this destination">
+        <a href="{{ url_for('objects.detail', object_id=d.channel.id) }}" class="obj-name__link"
+           title="Destination = ZEN channel {{ d.channel.name }} ({{ d.channel.subtype_label }})">{{ d.channel.name }}</a>
+        <div class="route-dest__outputs" title="Outputs = the channel's ZEN targets (fixed)">
             {% if d.targets %}→ {% for t in d.targets %}<a href="{{ url_for('objects.detail', object_id=t.id) }}" class="obj-link obj-link--{{ t.status }}">{{ t.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
             {% else %}<span class="muted">no targets</span>{% endif %}
         </div>
