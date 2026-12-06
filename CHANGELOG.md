@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.13] - 2026-12-06
+
+### 💄 Changed
+- **The Events panel says when the API key is probably the problem.** For
+  SRT targets the console asks ZEN Master for every event in the account,
+  which ZEN Master shows to admin API keys only. When that comes back
+  completely empty, the panel now says so plainly, in place of "read 0
+  account events", and links to the object in ZEN Master, whose own
+  Events page shows them. An empty result for other objects adds a short
+  hint that the key may not be allowed to read events.
+
 ## [0.0.12] - 2026-12-06
 
 ### 💄 Changed
@@ -205,7 +216,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deploy to the Utility Pi** on push to `main` and on version tags.
 
 
-[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.12...HEAD
+[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.13...HEAD
+[0.0.13]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.12...v0.0.13
 [0.0.12]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.11...v0.0.12
 [0.0.11]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.10...v0.0.11
 [0.0.10]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.9...v0.0.10

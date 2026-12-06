@@ -119,3 +119,26 @@ def test_needs_account_access(client, account, make_user, zen):
     s = obj("source", 1)
     assert client.get(f"/objects/{s.id}/events").status_code == 404
     assert not zen.events_params
+
+
+def test_empty_account_scan_blames_the_key(admin_client, account, zen):
+    zen.targets["srt"][0]["object_link"] = "https://zen.example/targets/srt/abc/srt-cdn"
+    from app.zen.sync import sync_account
+
+    sync_account(account)
+    t = obj("target", 100)
+    html = admin_client.get(f"/objects/{t.id}/events").get_data(as_text=True)
+    assert "ZEN Master sent no events at all" in html and "admin API keys only" in html
+    assert 'href="https://zen.example/targets/srt/abc/srt-cdn"' in html
+    assert "No events for this target" not in html and "read\n    0 account" not in html
+
+    # Some account events, none this target's: the ordinary note.
+    zen.events = [ev(1, "srt_target", 999, "2026-12-05T10:00:00.000Z", short_message="x")]
+    html = admin_client.get(f"/objects/{t.id}/events").get_data(as_text=True)
+    assert "sent no events at all" not in html and "No events for this target" in html
+
+
+def test_empty_filtered_result_hints_at_the_key(admin_client, account, zen):
+    c = obj("channel", 10)
+    html = admin_client.get(f"/objects/{c.id}/events").get_data(as_text=True)
+    assert "No events for this channel" in html and "may not be allowed to read events" in html
