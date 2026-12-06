@@ -290,4 +290,16 @@
             assignModal.querySelector('[data-modal-cancel]').addEventListener('click', () => { assignModal.hidden = true; });
         }
     });
+    // Copy a block's text (the raw JSON) to the clipboard.
+    document.addEventListener('click', e => {
+        const btn = e.target.closest && e.target.closest('[data-copy]');
+        if (!btn) return;
+        const el = document.querySelector(btn.dataset.copy);
+        if (!el || !navigator.clipboard) return;
+        navigator.clipboard.writeText(el.textContent).then(() => {
+            const label = btn.textContent;
+            btn.textContent = 'Copied';
+            setTimeout(() => { btn.textContent = label; }, 1500);
+        });
+    });
 })();

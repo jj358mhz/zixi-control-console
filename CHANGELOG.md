@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.11] - 2026-12-06
+
+### ✨ Added
+- **Raw JSON on detail pages.** A "Raw JSON from ZEN Master" section, closed
+  by default, shows the object exactly as ZEN Master returns it right now,
+  keys sorted, with a Copy button. Open it on two objects to compare every
+  field, including ones the Edit form doesn't offer. Opening it also
+  refreshes the console's copy of the object.
+
+### 🔒 Security
+- Raw JSON masks secret-looking keys at any depth (password, passphrase,
+  secret, token, private and RSA keys, encryption key, API and access keys).
+  The audit log's masking now covers `rsa_private` and `encryption_key` too.
+
 ## [0.0.10] - 2026-12-06
 
 ### ✨ Added
@@ -181,7 +195,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deploy to the Utility Pi** on push to `main` and on version tags.
 
 
-[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.10...HEAD
+[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.11...HEAD
+[0.0.11]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.10...v0.0.11
 [0.0.10]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.9...v0.0.10
 [0.0.9]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.8...v0.0.9
 [0.0.8]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.7...v0.0.8

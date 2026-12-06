@@ -1,0 +1,11 @@
+{% if error %}
+<p class="muted">Couldn't read it from ZEN Master: {{ error }}</p>
+{% else %}
+<div class="raw__bar">
+    <span class="muted">Read just now. Passwords, keys and other secrets show as ••••••.</span>
+    <button type="button" class="button button--action" data-copy="#raw-json-{{ obj.id }}">Copy</button>
+    <button type="button" class="button button--action"
+            hx-get="{{ url_for('objects.raw_view', object_id=obj.id) }}" hx-target="#raw" title="Read again">↻</button>
+</div>
+<pre class="raw__json mono" id="raw-json-{{ obj.id }}">{{ text }}</pre>
+{% endif %}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import secrets
 import time
 from itertools import groupby
@@ -34,6 +35,7 @@ from app.objects.service import (
     object_events,
     objects_query,
     perform_action,
+    raw_object,
     refresh_object,
     related_index,
     scte35_from_form,
@@ -383,6 +385,19 @@ def events_view(object_id: int):
         type_labels=zen_events.TYPE_LABELS,
         type_status=zen_events.TYPE_STATUS,
     )
+
+
+@bp.route("/objects/<int:object_id>/raw")
+@login_required
+def raw_view(object_id: int):
+    """The object exactly as ZEN Master returns it now, secrets masked."""
+    obj = _get_object(object_id)
+    try:
+        row, error = raw_object(obj), None
+    except ZenAPIError as e:
+        row, error = None, str(e)
+    text = json.dumps(row, indent=2, sort_keys=True, ensure_ascii=False) if row else ""
+    return render_template("objects/_raw.html", obj=obj, text=text, error=error)
 
 
 @bp.route("/targets/assign", methods=["POST"])

@@ -166,6 +166,13 @@
 </section>
 {% endfor %}
 
+<details class="raw-section">
+    <summary>Raw JSON from ZEN Master</summary>
+    <div id="raw" hx-get="{{ url_for('objects.raw_view', object_id=obj.id) }}" hx-trigger="toggle from:closest details once">
+        <p class="muted">Loading…</p>
+    </div>
+</details>
+
 {% if current_user.is_admin %}
 <details class="danger-zone">
     <summary>Delete this {{ obj.kind_label|lower }}…</summary>
