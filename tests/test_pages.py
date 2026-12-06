@@ -118,3 +118,76 @@ def test_raw_json_error_is_shown(admin_client, account, zen):
     t = db.session.query(ZenObject).filter_by(kind="target", zen_id=100).one()
     zen.fail[("GET", "/targets/srt/100")] = (500, "Boom")
     assert "Boom" in admin_client.get(f"/objects/{t.id}/raw").get_data(as_text=True)
+
+
+# ---- play in VLC ----------------------------------------------------------------
+
+TOKEN_URL = "zixi://__s:SeCrEtToKeN.abc+def@54.1.2.3:2077/cam-1-xyz"
+PRIVATE_URL = "zixi://__s:SeCrEtToKeN.abc+def@10.0.0.5:2077/cam-1-xyz"
+
+
+def _source(n=1):
+    from app.models import ZenObject, db
+
+    return db.session.query(ZenObject).filter_by(kind="source", zen_id=n).one()
+
+
+def test_play_link_is_read_live_and_audited_without_token(admin_client, account, zen):
+    from app.models import AuditEvent, db
+
+    zen.sources[0].update(view_url=TOKEN_URL, view_url_private=PRIVATE_URL)
+    s = _source()
+    page = admin_client.get(f"/objects/{s.id}").get_data(as_text=True)
+    assert "Play in VLC" in page and f"/objects/{s.id}/play" in page
+    assert "SeCrEtToKeN" not in page
+
+    assert admin_client.post(f"/objects/{s.id}/play").get_json() == {"url": TOKEN_URL}
+    resp = admin_client.post(f"/objects/{s.id}/play", data={"private": "1"})
+    assert resp.get_json() == {"url": PRIVATE_URL}
+
+    events = db.session.query(AuditEvent).order_by(AuditEvent.id).all()[-2:]
+    assert [e.action for e in events] == ["play link", "play link (private IP)"]
+    assert all("SeCrEtToKeN" not in e.response_snippet for e in events)
+    assert "zixi://__s:••••••@54.1.2.3:2077/cam-1-xyz" in events[0].response_snippet
+
+
+def test_play_link_missing_or_failing(admin_client, account, zen):
+    s = _source()
+    resp = admin_client.post(f"/objects/{s.id}/play")
+    assert resp.status_code == 502 and "no play link" in resp.get_json()["error"]
+    zen.fail[("GET", "/sources/1")] = (500, "Down")
+    assert admin_client.post(f"/objects/{s.id}/play").get_json()["error"] == "Down"
+
+
+def test_play_is_for_sources_only(admin_client, account, zen):
+    from app.models import ZenObject, db
+
+    t = db.session.query(ZenObject).filter_by(kind="target", zen_id=100).one()
+    assert admin_client.post(f"/objects/{t.id}/play").status_code == 404
+    assert "Play in VLC" not in admin_client.get(f"/objects/{t.id}").get_data(as_text=True)
+
+
+def test_play_needs_account_access(client, account, zen, make_user):
+    from tests.conftest import login
+
+    zen.sources[0]["view_url"] = TOKEN_URL
+    make_user()
+    login(client, "op@example.com", "operator-pass-1")
+    assert client.post(f"/objects/{_source().id}/play").status_code == 404
+    assert not any(c[1].endswith("/sources/1") for c in zen.calls if c[0] == "GET")
+
+
+def test_tokens_are_masked_in_raw_json_and_action_audits(admin_client, account, zen):
+    from app.models import AuditEvent, db
+
+    zen.sources[0].update(view_url=TOKEN_URL, password="hunter2")
+    s = _source()
+    raw = admin_client.get(f"/objects/{s.id}/raw").get_data(as_text=True)
+    assert "SeCrEtToKeN" not in raw and "__s:••••••@54.1.2.3" in raw
+
+    # An ordinary action's audit used to keep ZEN Master's reply as-is.
+    admin_client.post(f"/objects/{s.id}/action", data={"action": "mute"})
+    e = db.session.query(AuditEvent).order_by(AuditEvent.id.desc()).first()
+    assert e.action.startswith("mute")
+    assert "SeCrEtToKeN" not in (e.response_snippet or "")
+    assert "hunter2" not in (e.response_snippet or "")

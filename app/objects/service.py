@@ -16,7 +16,7 @@ from app.zen import events as zen_events
 from app.zen import scte35
 from app.zen.catalog import ASSIGNABLE_TARGET_SUBTYPES, CHANNEL, SOURCE, TARGET
 from app.zen.client import ZenAPIError
-from app.zen.forms import masked_data
+from app.zen.forms import masked_data, masked_text
 from app.zen.sync import apply_row, client_for
 
 
@@ -172,6 +172,8 @@ def channels_using(source: ZenObject, all_channels: list[ZenObject]) -> list[Zen
 
 
 def _snippet(text: str, limit: int = 2000) -> str:
+    """An audit-log copy of a reply: secrets and play tokens masked, then cut short."""
+    text = masked_text(text)
     return text if len(text) <= limit else text[:limit] + "…"
 
 
@@ -284,6 +286,27 @@ def raw_object(obj: ZenObject) -> dict[str, Any]:
     apply_row(obj, obj.kind, row)
     db.session.commit()
     return masked_data(row)
+
+
+class NoPlayLink(Exception):
+    """ZEN Master gave no play link for the source."""
+
+
+def play_link(user: User, obj: ZenObject, *, private: bool = False) -> str:
+    """ZEN Master's signed zixi:// play link for a source, read live. Audited
+    without its token. Raises NoPlayLink or ZenAPIError."""
+    if obj.kind != SOURCE:
+        raise NoPlayLink("Only sources have a play link.")
+    row = client_for(obj.account).get_object(obj.kind, obj.subtype, obj.zen_id)
+    apply_row(obj, obj.kind, row)
+    url = row.get("view_url_private" if private else "view_url")
+    if not isinstance(url, str) or not url.startswith("zixi://"):
+        db.session.commit()
+        raise NoPlayLink("ZEN Master has no play link for this source right now.")
+    action = "play link (private IP)" if private else "play link"
+    _audit(user, obj, action, 200, url, False)
+    db.session.commit()
+    return url
 
 
 def assign_targets_to_channel(

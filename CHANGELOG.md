@@ -6,6 +6,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.14] - 2026-12-06
+
+### ✨ Added
+- **Play in VLC on source pages** (#22). Under the preview there's a
+  **▶ Play in VLC** button and a **Copy link** button. Each click reads the
+  source live from ZEN Master and uses its signed play link (`view_url`),
+  the same link ZEN Master's own play button opens, so the token is always
+  fresh. Tick **Private IP** to use the broadcaster's private address
+  (`view_url_private`) from inside its network or over VPN. VLC needs
+  Zixi's VLC plugin to open `zixi://` links. Each click is audited as
+  "play link", with the token masked.
+
+### 🔒 Security
+- **Play-link tokens are masked** (`zixi://__s:••••••@…`) in the Raw JSON
+  view and in the audit log.
+- **Audit entries for everyday actions are now masked too.** Enable,
+  disable, mute, assign, refresh and router takes stored ZEN Master's reply
+  as-is, which can include the object's password and play token. Every
+  audit entry now goes through the same masking as Create and Edit.
+  Entries written before this release are unchanged.
+
 ## [0.0.13] - 2026-12-06
 
 ### 💄 Changed
@@ -216,7 +237,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deploy to the Utility Pi** on push to `main` and on version tags.
 
 
-[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.13...HEAD
+[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.14...HEAD
+[0.0.14]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.13...v0.0.14
 [0.0.13]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.12...v0.0.13
 [0.0.12]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.11...v0.0.12
 [0.0.11]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.10...v0.0.11

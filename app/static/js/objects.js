@@ -302,4 +302,35 @@
             setTimeout(() => { btn.textContent = label; }, 1500);
         });
     });
+    // Play in VLC / Copy link: ask the console for the source's signed
+    // zixi:// link (read live, audited), then open or copy it.
+    document.addEventListener('click', async e => {
+        const btn = e.target.closest && e.target.closest('[data-play]');
+        if (!btn) return;
+        const box = btn.closest('.play');
+        const status = box.querySelector('.play__status');
+        const body = new URLSearchParams();
+        if (box.querySelector('[data-play-private]').checked) body.set('private', '1');
+        const csrf = JSON.parse(document.body.getAttribute('hx-headers') || '{}')['X-CSRFToken'];
+        status.textContent = 'Asking ZEN Master…';
+        btn.disabled = true;
+        try {
+            const resp = await fetch(box.dataset.playUrl, {
+                method: 'POST', body, headers: {'X-CSRFToken': csrf || ''}, credentials: 'same-origin',
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data.url) throw new Error(data.error || 'No play link.');
+            if (btn.dataset.play === 'copy') {
+                await navigator.clipboard.writeText(data.url);
+                status.textContent = 'Copied. Paste it into VLC (Open Network Stream).';
+            } else {
+                window.location.href = data.url;
+                status.textContent = 'Opening VLC…';
+            }
+        } catch (err) {
+            status.textContent = err.message;
+        } finally {
+            btn.disabled = false;
+        }
+    });
 })();

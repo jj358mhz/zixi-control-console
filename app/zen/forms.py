@@ -10,6 +10,7 @@ edit changes, and masks secrets for the audit log.
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from functools import cache
@@ -392,7 +393,18 @@ def _is_secret_key(key: str) -> bool:
     return any(w in key.lower() for w in SECRET_WORDS)
 
 
+# The signed token in a zixi:// play link (view_url): zixi://__s:<token>@host...
+PLAY_TOKEN_RE = re.compile(r"(__s:)[^@\s\"']+@")
+
+
+def mask_play_tokens(text: str) -> str:
+    """Text with the token in any zixi:// play link replaced by the mask."""
+    return PLAY_TOKEN_RE.sub(rf"\g<1>{MASK}@", text)
+
+
 def _mask_deep(value: Any) -> Any:
+    if isinstance(value, str):
+        return mask_play_tokens(value)
     if isinstance(value, dict):
         return {
             k: (MASK if _is_secret_key(k) and v not in (None, "") else _mask_deep(v))
@@ -417,7 +429,7 @@ def masked_text(text: str) -> str:
     try:
         return json.dumps(_mask_deep(json.loads(text)), sort_keys=True, ensure_ascii=False)
     except (ValueError, TypeError):
-        return text
+        return mask_play_tokens(text)
 
 
 def masked(spec: FormSpec, body: dict[str, Any]) -> dict[str, Any]:

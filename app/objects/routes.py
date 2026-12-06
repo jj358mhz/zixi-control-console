@@ -26,6 +26,7 @@ from app.objects.service import (
     ACTIONS,
     AccessDenied,
     BadMuteTime,
+    NoPlayLink,
     Outcome,
     assign_targets_to_channel,
     can_access,
@@ -35,6 +36,7 @@ from app.objects.service import (
     object_events,
     objects_query,
     perform_action,
+    play_link,
     raw_object,
     refresh_object,
     related_index,
@@ -398,6 +400,22 @@ def raw_view(object_id: int):
         row, error = None, str(e)
     text = json.dumps(row, indent=2, sort_keys=True, ensure_ascii=False) if row else ""
     return render_template("objects/_raw.html", obj=obj, text=text, error=error)
+
+
+@bp.route("/objects/<int:object_id>/play", methods=["POST"])
+@login_required
+def play(object_id: int):
+    """A source's signed zixi:// play link, read live, as JSON for the page's
+    Play and Copy buttons."""
+    obj = _get_object(object_id)
+    if obj.kind != SOURCE:
+        abort(404)
+    private = request.form.get("private") == "1"
+    try:
+        url = play_link(current_user, obj, private=private)
+    except (NoPlayLink, ZenAPIError) as e:
+        return jsonify(error=str(e)), 502
+    return jsonify(url=url)
 
 
 @bp.route("/targets/assign", methods=["POST"])

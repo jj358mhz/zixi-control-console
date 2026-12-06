@@ -2457,3 +2457,25 @@ textarea.mf__input {
     background: rgba(230, 160, 60, .08);
     font-size: 13px;
 }
+
+
+/* ==========================================================================
+   37. Play in VLC (source detail page)
+   ========================================================================== */
+
+.play {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    max-width: 480px;
+}
+
+.play__status {
+    font-size: 12.5px;
+}
+
+.play__hint {
+    margin: 6px 0 16px;
+    font-size: 12px;
+}
