@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.9] - 2026-12-06
+
+### 🐛 Fixed
+- **Assign to channel no longer claims success when ZEN Master refused.**
+  `PUT /targets/assignToChannel` answers HTTP 200 with a result per target,
+  and some can fail. The console used to read only the 200, show the target
+  as moved, and then the next sync moved it back. It now reads each target's
+  result and re-reads the targets from ZEN Master. It reports
+  "Assigned N of M" with ZEN Master's reason for each refused target, and
+  leaves refused targets where they are. Refused targets are audited as
+  errors, with the reason.
+
 ## [0.0.8] - 2026-12-06
 
 ### 💄 Changed
@@ -154,7 +166,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deploy to the Utility Pi** on push to `main` and on version tags.
 
 
-[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.8...HEAD
+[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.9...HEAD
+[0.0.9]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.8...v0.0.9
 [0.0.8]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.5...v0.0.6
