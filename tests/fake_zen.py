@@ -107,6 +107,11 @@ class FakeZen:
         # Target id → error: assignToChannel reports these as failed (HTTP 200).
         self.assign_refuse: dict[int, str] = {}
         self.scte35_params: list[dict] = []
+        # GET /events: every event, and the query each call sent. Pages hold
+        # events_page_size rows; offset is the id of the previous page's last.
+        self.events: list[dict] = []
+        self.events_params: list[dict] = []
+        self.events_page_size = 1000
 
     # -- helpers --
     def _find(self, kind: str, subtype: str, zen_id: int) -> dict | None:
@@ -187,6 +192,22 @@ class FakeZen:
             if self._find("sources", "", int(m.group(1))) is None:
                 return FakeResponse(404, {"success": False, "message": "Not found"})
             return FakeResponse(200, {"success": True, "result": {}})
+        if method == "GET" and path == "/events":
+            q = dict(params or {})
+            self.events_params.append(q)
+            rows = self.events
+            for key in ("source", "passthrough_channel", "pull_target", "push_target"):
+                if key in q:
+                    rows = [
+                        e
+                        for e in rows
+                        if e.get("object_type") == key and e.get("object_id") == int(q[key])
+                    ]
+            if "offset" in q:
+                ids = [e["id"] for e in rows]
+                rows = rows[ids.index(q["offset"]) + 1 :]
+            page = rows[: self.events_page_size]
+            return FakeResponse(200, {"success": True, "result": deepcopy(page)})
         if method == "GET" and path == "/scte35":
             self.scte35_params.append(dict(params))
             return FakeResponse(200, {"success": True, "result": deepcopy(self.scte35_log)})

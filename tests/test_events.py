@@ -1,0 +1,121 @@
+"""The events panel: GET /events per object, filtered by ZEN Master or by the console."""
+
+from __future__ import annotations
+
+from app.models import ZenObject, db
+
+
+def obj(kind, zen_id):
+    return db.session.query(ZenObject).filter_by(kind=kind, zen_id=zen_id).one()
+
+
+def ev(id, object_type, object_id, when, **extra):
+    return {
+        "id": id,
+        "object_type": object_type,
+        "object_id": object_id,
+        "event_date": when,
+        **extra,
+    }
+
+
+def test_channel_events_are_filtered_by_zen_master(admin_client, account, zen):
+    zen.events = [
+        ev(
+            "a1",
+            "passthrough_channel",
+            10,
+            "2026-12-05T10:00:00.000Z",
+            event_type="info",
+            short_message="older",
+        ),
+        ev(
+            "a2",
+            "passthrough_channel",
+            10,
+            "2026-12-05T11:00:00.000Z",
+            event_type="user_action",
+            short_message="newer",
+            message="Target removed by ops",
+        ),
+        ev("a3", "passthrough_channel", 99, "2026-12-05T11:30:00.000Z", short_message="other"),
+    ]
+    c = obj("channel", 10)
+    html = admin_client.get(f"/objects/{c.id}/events").get_data(as_text=True)
+    assert html.index("newer") < html.index("older")
+    assert "Target removed by ops" in html and "User action" in html
+    assert "other" not in html
+    q = zen.events_params[-1]
+    assert q["passthrough_channel"] == 10
+    assert q["from"].endswith("Z") and q["to"].endswith("Z")
+    assert "can't filter" not in html
+
+
+def test_srt_target_events_scan_the_account(admin_client, account, zen):
+    zen.events = [
+        ev(
+            1,
+            "srt_target",
+            100,
+            "2026-12-05T10:00:00.000Z",
+            event_type="error",
+            short_message="Assignment reverted",
+        ),
+        ev(2, "pull_target", 100, "2026-12-05T10:05:00.000Z", short_message="pull same id"),
+        ev(3, "srt_target", 999, "2026-12-05T10:10:00.000Z", short_message="other srt"),
+    ]
+    t = obj("target", 100)
+    html = admin_client.get(f"/objects/{t.id}/events?range=7d").get_data(as_text=True)
+    assert "Assignment reverted" in html and "badge--status--bad" in html
+    assert "pull same id" not in html and "other srt" not in html
+    assert "can't filter" in html and "read\n    3 account events" in html
+    q = zen.events_params[-1]
+    assert not {"source", "passthrough_channel", "pull_target"} & set(q)
+
+
+def test_paging_follows_offset_and_stops_at_the_limit(admin_client, account, zen, monkeypatch):
+    from app.zen import events as zen_events
+
+    zen.events_page_size = 2
+    monkeypatch.setattr(zen_events, "PAGE_SIZE", 2)
+    zen.events = [
+        ev(i, "srt_target", 100, f"2026-12-05T10:{i:02d}:00.000Z", short_message=f"e{i}")
+        for i in range(5)
+    ]
+    t = obj("target", 100)
+    html = admin_client.get(f"/objects/{t.id}/events").get_data(as_text=True)
+    assert all(f"e{i}" in html for i in range(5))
+    assert [q.get("offset") for q in zen.events_params] == [None, 1, 3]
+    assert "Stopped after" not in html
+
+    monkeypatch.setattr(zen_events, "MAX_PAGES_SCAN", 2)
+    html = admin_client.get(f"/objects/{t.id}/events").get_data(as_text=True)
+    assert "Stopped after 4 events" in html and "e4" not in html
+
+
+def test_empty_error_and_unsupported(admin_client, account, zen):
+    s = obj("source", 1)
+    html = admin_client.get(f"/objects/{s.id}/events?range=bogus").get_data(as_text=True)
+    assert "No events for this source in the last 24 hours" in html
+    zen.fail[("GET", "/events")] = (500, "Events unavailable")
+    html = admin_client.get(f"/objects/{s.id}/events").get_data(as_text=True)
+    assert "Events unavailable" in html
+
+    hls = obj("target", 102)  # HTTP target: filterable
+    assert admin_client.get(f"/objects/{hls.id}/events").status_code == 200
+
+
+def test_detail_page_loads_the_panel(admin_client, account, zen):
+    t = obj("target", 100)
+    html = admin_client.get(f"/objects/{t.id}").get_data(as_text=True)
+    assert 'id="events"' in html and f"/objects/{t.id}/events" in html
+
+
+def test_needs_account_access(client, account, make_user, zen):
+    from tests.conftest import login
+
+    make_user()
+    login(client, "op@example.com", "operator-pass-1")
+    s = obj("source", 1)
+    assert client.get(f"/objects/{s.id}/events").status_code == 404
+    assert not zen.events_params

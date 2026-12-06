@@ -1,6 +1,6 @@
 [project]
 name = "zixi-control-console"
-version = "0.0.9"
+version = "0.0.10"
 description = "Web console for Zixi ZEN Master sources, channels and targets"
 readme = "README.md"
 requires-python = ">=3.12"

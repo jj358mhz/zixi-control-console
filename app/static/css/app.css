@@ -2357,3 +2357,35 @@ textarea.mf__input {
 .button--danger:hover {
     background: var(--error);
 }
+
+
+/* ==========================================================================
+   35. Events log (detail page)
+   ========================================================================== */
+
+.events {
+    margin-top: 28px;
+}
+
+.events__reload {
+    margin-left: auto;
+}
+
+.events__note {
+    font-size: 12.5px;
+    margin: 0 0 8px;
+}
+
+.events-log td {
+    font-size: 12.5px;
+    vertical-align: top;
+}
+
+.events-log td:nth-child(3) {
+    min-width: 180px;
+}
+
+.events-log__msg {
+    color: var(--text-dim);
+    max-width: 520px;
+}

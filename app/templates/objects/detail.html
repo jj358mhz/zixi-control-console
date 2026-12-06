@@ -144,6 +144,14 @@
 </section>
 {% endif %}
 
+{% if has_events %}
+<section class="events" id="events"
+         hx-get="{{ url_for('objects.events_view', object_id=obj.id) }}" hx-trigger="load">
+    <div class="stats__head"><h2>Events</h2></div>
+    <p class="muted">Loading…</p>
+</section>
+{% endif %}
+
 {% for title, items in related %}
 <section class="detail-related">
     <h2>{{ title }} <span class="muted">({{ items|length }})</span></h2>
