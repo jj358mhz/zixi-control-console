@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from app.models import AuditEvent, ZenObject, db
+from tests.fake_zen import FakeResponse
 
 
 def obj(kind, zen_id):
@@ -93,11 +94,61 @@ def test_assign_targets(admin_client, account, zen):
         "/targets/assign", data={"channel_id": ch.id, "target_ids": [t1.id, t2.id]}
     )
     assert resp.status_code == 302
-    method, path, body = zen.calls[-1]
-    assert path == "/targets/assignToChannel"
+    body = next(c[2] for c in zen.calls if c[1] == "/targets/assignToChannel")
     assert body == {"passthrough_channel_id": 12, "srt_targets": [100], "zixi_push": [101]}
+    # Each target is re-read afterwards to confirm.
+    assert ("GET", "/targets/srt/100", None) in zen.calls
     db.session.refresh(t1)
     assert t1.relations["channel"]["id"] == 12
+    page = admin_client.get("/targets").get_data(as_text=True)
+    assert "Assigned 2 target(s) to backup." in page
+
+
+def _second_channel(account, zen):
+    from app.zen.sync import sync_account
+
+    zen.channels["delivery"].append(
+        {"id": 12, "name": "backup", "generalStatus": "good", "is_enabled": 1}
+    )
+    sync_account(account)
+    return db.session.query(ZenObject).filter_by(kind="channel", zen_id=12).one()
+
+
+def test_assign_reports_targets_zen_refused(admin_client, account, zen):
+    """ZEN Master answers 200 with a per-target failure; the console must say so."""
+    ch = _second_channel(account, zen)
+    t1, t2 = obj("target", 100), obj("target", 101)
+    zen.assign_refuse[100] = "Target is in use by another channel's failover group"
+    admin_client.post("/targets/assign", data={"channel_id": ch.id, "target_ids": [t1.id, t2.id]})
+    page = admin_client.get("/targets").get_data(as_text=True)
+    assert "Assigned 1 of 2 to backup." in page
+    assert "srt-cdn: Target is in use by another channel" in page
+    db.session.refresh(t1)
+    db.session.refresh(t2)
+    assert t1.relations["channel"]["id"] == 10  # unchanged, as in ZEN Master
+    assert t2.relations["channel"]["id"] == 12
+    events = {e.zen_object_id: e for e in db.session.query(AuditEvent)}
+    assert not events[t1.id].ok and "in use by another channel" in events[t1.id].response_snippet
+    assert events[t2.id].ok
+
+
+def test_assign_that_silently_does_nothing_is_caught(admin_client, account, zen, monkeypatch):
+    ch = _second_channel(account, zen)
+    t = obj("target", 100)
+    original = zen.handle
+
+    def no_op(method, url, params=None, json=None, headers=None):
+        if url.endswith("/targets/assignToChannel"):
+            zen.calls.append((method, "/targets/assignToChannel", json))
+            return FakeResponse(200, {"success": True, "result": {}})
+        return original(method, url, params=params, json=json, headers=headers)
+
+    monkeypatch.setattr(zen, "handle", no_op)
+    admin_client.post("/targets/assign", data={"channel_id": ch.id, "target_ids": [t.id]})
+    page = admin_client.get("/targets").get_data(as_text=True)
+    assert "Not assigned." in page and "isn&#39;t on the channel" in page
+    db.session.refresh(t)
+    assert t.relations["channel"]["id"] == 10
 
 
 def test_assign_refuses_http_target(admin_client, account, zen):

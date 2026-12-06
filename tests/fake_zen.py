@@ -104,6 +104,8 @@ class FakeZen:
             "/aws_accounts": [],
         }
         self.next_id = 500
+        # Target id → error: assignToChannel reports these as failed (HTTP 200).
+        self.assign_refuse: dict[int, str] = {}
         self.scte35_params: list[dict] = []
 
     # -- helpers --
@@ -141,13 +143,20 @@ class FakeZen:
             return FakeResponse(200, {"success": True, "result": out})
         if method == "PUT" and path == "/targets/assignToChannel":
             ch = json["passthrough_channel_id"]
+            result: dict[str, list] = {}
             for subtype, key in ASSIGNABLE_TARGET_SUBTYPES.items():
                 for tid in json.get(key, []):
                     row = self._find("targets", subtype, tid)
                     if row is None:
                         return FakeResponse(404, {"success": False, "message": "No target"})
-                    row["passthrough_channel_id"] = ch
-            return FakeResponse(200, {"success": True, "result": {}})
+                    if tid in self.assign_refuse:
+                        entry = {"id": tid, "success": False, "error": self.assign_refuse[tid]}
+                    else:
+                        row["passthrough_channel_id"] = ch
+                        entry = {"id": tid, "success": True}
+                    result.setdefault(key, []).append(entry)
+            # Like ZEN Master: 200 even when some targets were refused.
+            return FakeResponse(200, {"success": True, "result": result})
         if method == "GET" and path in self.lookups:
             return FakeResponse(200, {"success": True, "result": deepcopy(self.lookups[path])})
         m = re.fullmatch(r"/(sources|targets|channels)/([A-Za-z_]+)", path)

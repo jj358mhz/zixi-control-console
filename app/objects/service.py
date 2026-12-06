@@ -317,18 +317,60 @@ def assign_targets_to_channel(
         db.session.commit()
         return Outcome(False, "assign", str(e), status_code=e.status_code)
 
+    # ZEN Master answers 200 with a result per target, some of which may have
+    # failed. Read those, then re-read each target: what ZEN Master now says
+    # is the channel, not what we asked for.
+    refused = _assign_refusals(resp.result)
+    client = client_for(channel.account)
+    done: list[ZenObject] = []
+    failed: list[tuple[ZenObject, str]] = []
     for t in targets:
-        rel = t.relations
-        rel["channel"] = {"subtypes": ["passthrough"], "id": channel.zen_id}
-        t.relations_json = json.dumps(rel)
-        _audit(user, t, action, resp.status_code, resp.text, False)
+        error = refused.get(t.zen_id)
+        try:
+            apply_row(t, TARGET, client.get_object(TARGET, t.subtype, t.zen_id))
+            on_channel = _is_on(t, channel)
+        except ZenAPIError:
+            on_channel = error is None  # couldn't check; trust the reply
+            if on_channel:
+                rel = t.relations
+                rel["channel"] = {"subtypes": ["passthrough"], "id": channel.zen_id}
+                t.relations_json = json.dumps(rel)
+        if on_channel:
+            done.append(t)
+            _audit(user, t, action, resp.status_code, resp.text, False)
+        else:
+            reason = error or "ZEN Master accepted the request but the target isn't on the channel."
+            failed.append((t, reason))
+            _audit(user, t, action, None, f"ZEN Master: {reason}\n{resp.text}", False)
     db.session.commit()
-    return Outcome(
-        True,
-        "assign",
-        f"Assigned {len(targets)} target(s) to {channel.name}.",
-        status_code=resp.status_code,
-    )
+
+    if not failed:
+        return Outcome(
+            True,
+            "assign",
+            f"Assigned {len(done)} target(s) to {channel.name}.",
+            status_code=resp.status_code,
+        )
+    reasons = "; ".join(f"{t.name}: {reason}" for t, reason in failed[:5])
+    head = f"Assigned {len(done)} of {len(targets)} to {channel.name}." if done else "Not assigned."
+    return Outcome(False, "assign", f"{head} {reasons}", status_code=resp.status_code)
+
+
+def _assign_refusals(result: Any) -> dict[int, str]:
+    """{target id: error} for the targets ZEN Master's assign reply says failed."""
+    out: dict[int, str] = {}
+    if not isinstance(result, dict):
+        return out
+    for rows in result.values():
+        for row in rows if isinstance(rows, list) else []:
+            if isinstance(row, dict) and row.get("success") is False and row.get("id") is not None:
+                out[int(row["id"])] = str(row.get("error") or "refused, no reason given")
+    return out
+
+
+def _is_on(target: ZenObject, channel: ZenObject) -> bool:
+    ref = target.relations.get("channel") or {}
+    return ref.get("id") == channel.zen_id and channel.subtype in ref.get("subtypes", [])
 
 
 # ---- SCTE-35 ------------------------------------------------------------------
