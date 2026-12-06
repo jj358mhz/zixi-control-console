@@ -2447,3 +2447,13 @@ textarea.mf__input {
     font-size: 12px;
     color: #e6b366;
 }
+
+.events__blocked {
+    margin-bottom: 8px;
+    padding: 10px 14px;
+    border: 1px solid rgba(230, 160, 60, .45);
+    border-left-width: 3px;
+    border-radius: var(--radius);
+    background: rgba(230, 160, 60, .08);
+    font-size: 13px;
+}

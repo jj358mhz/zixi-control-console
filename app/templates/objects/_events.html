@@ -15,15 +15,24 @@
 {% if error %}
 <p class="muted">Couldn't read ZEN Master's events: {{ error }}</p>
 {% else %}
-{% if log.scanned_account %}
+{% set zen_link %}{% if obj.object_link %} <a href="{{ obj.object_link }}" target="_blank" rel="noopener">Open it in ZEN Master</a> to see its events there.{% else %} ZEN Master's own Events page shows them.{% endif %}{% endset %}
+{% if log.scanned_account and log.scanned == 0 %}
+<div class="events__blocked" role="note">
+    <strong>ZEN Master sent no events at all</strong> for this account in the last {{ ranges[range_key][0] }}.
+    It can't filter events for {{ obj.subtype_label }} {{ obj.kind }}s, so the console asks for every event, and ZEN Master
+    shows those to admin API keys only. This account's key probably isn't one.{{ zen_link }}
+</div>
+{% elif log.scanned_account %}
 <p class="muted events__note">ZEN Master can't filter events for {{ obj.subtype_label }} {{ obj.kind }}s, so the console read
     {{ log.scanned }} account events from the last {{ ranges[range_key][0] }} and kept this one's.</p>
 {% endif %}
 {% if not log.complete %}
 <p class="muted events__note">Stopped after {{ log.scanned }} events; older ones in this window aren't shown. Pick a shorter range.</p>
 {% endif %}
-{% if not log.rows %}
-<p class="muted">No events for this {{ obj.kind_label|lower }} in the last {{ ranges[range_key][0] }}.</p>
+{% if not log.rows and log.scanned_account and log.scanned == 0 %}
+{% elif not log.rows %}
+<p class="muted">No events for this {{ obj.kind_label|lower }} in the last {{ ranges[range_key][0] }}.
+    {%- if not log.scanned_account %} If you expected some, this account's API key may not be allowed to read events.{{ zen_link }}{% endif %}</p>
 {% else %}
 <table class="data-table events-log">
     <thead><tr><th>When</th><th>Type</th><th>Event</th><th>Details</th></tr></thead>
