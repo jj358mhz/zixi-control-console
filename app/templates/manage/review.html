@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Review{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="page-header__meta">{{ account.label }}</div>
+        <h1>{{ heading }}</h1>
+        <p class="muted page-header__sub">This is exactly what goes to ZEN Master. Secrets are masked here and in the audit log.</p>
+    </div>
+</div>
+
+{% if dry_run %}<div class="callout callout--info">Dry run: nothing will be sent; the audit log records it.</div>{% endif %}
+
+<div class="card">
+    {% if not plan.changes %}
+    <p>Nothing changed, so there's nothing to send.</p>
+    {% else %}
+    <table class="data-table review-table">
+        <thead><tr><th>Field</th>{% if spec.mode == 'update' %}<th>Now</th>{% endif %}<th>{{ 'New value' if spec.mode == 'update' else 'Value' }}</th></tr></thead>
+        <tbody>
+        {% for c in plan.changes %}
+        <tr>
+            <td>{{ c.label }} <span class="mf__name mono">{{ c.name }}</span></td>
+            {% if spec.mode == 'update' %}<td class="mono review-before">{% if c.secret %}••••••{% else %}{{ c.before|tojson if c.before is not string else c.before }}{% endif %}</td>{% endif %}
+            <td class="mono review-after">{% if c.secret %}••••••{% else %}{{ c.after|tojson if c.after is not string else c.after }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+</div>
+
+<form method="post" action="{{ action_url }}" class="mform__actions">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="step" value="confirm">
+    {% for k, v in replay %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+    <button type="button" class="btn-ghost" onclick="history.back()">Back</button>
+    {% if plan.changes %}<button type="submit" class="button button--primary">{{ 'Record dry run' if dry_run else ('Create' if spec.mode == 'create' else 'Save changes') }}</button>{% endif %}
+</form>
+{% endblock %}

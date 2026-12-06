@@ -2109,3 +2109,240 @@ body.dry-run .site-main::before {
     min-width: 160px;
     max-width: 260px;
 }
+
+
+/* ==========================================================================
+   34. Create / edit / delete (generated forms)
+   ========================================================================== */
+
+.callout--error {
+    background: rgba(224, 82, 82, .08);
+    border: 1px solid rgba(224, 82, 82, .4);
+    color: #fca5a5;
+}
+
+.callout--info {
+    background: rgba(56, 189, 248, .08);
+    border: 1px solid rgba(56, 189, 248, .35);
+    color: #bae6fd;
+}
+
+.mform {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.mform__bar {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+.mf__inline {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 13px;
+    color: var(--text-dim);
+}
+
+.mform__group h2 {
+    margin: 0 0 12px;
+    font-size: 15px;
+}
+
+.mform__fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    gap: 16px 22px;
+}
+
+.mform__fields > p {
+    grid-column: 1 / -1;
+}
+
+.mform__more > summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 15px;
+}
+
+.mform__filter {
+    max-width: 320px;
+    margin: 12px 0 16px;
+}
+
+.mf {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.mf[hidden] {
+    display: none;
+}
+
+.mf__label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.mf__name {
+    margin-left: 6px;
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--text-faint);
+}
+
+.mf__req {
+    color: #f59e0b;
+}
+
+.mf__input {
+    padding: 7px 9px;
+    background: var(--surface-input);
+    color: var(--text-primary);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    font: inherit;
+    font-size: 13px;
+    color-scheme: dark;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.mf__input:focus {
+    outline: none;
+    border-color: var(--border-focus);
+}
+
+textarea.mf__input {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    resize: vertical;
+}
+
+.mf--error .mf__input {
+    border-color: var(--error);
+}
+
+.mf__error {
+    font-size: 12px;
+    color: #fca5a5;
+}
+
+.mf__warn {
+    font-size: 12px;
+    color: #fde68a;
+}
+
+.mf__help {
+    font-size: 11.5px;
+    color: var(--text-dim);
+    line-height: 1.4;
+}
+
+.mf__const {
+    padding: 7px 0;
+    font-size: 13px;
+}
+
+.mform__actions {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    justify-content: flex-end;
+    margin-top: 14px;
+}
+
+.review-table td {
+    vertical-align: top;
+    font-size: 13px;
+}
+
+.review-before {
+    color: var(--text-dim);
+    text-decoration: line-through;
+    word-break: break-all;
+}
+
+.review-after {
+    color: var(--text-primary);
+    word-break: break-all;
+}
+
+.choose__kinds {
+    margin-bottom: 16px;
+}
+
+.choose__kinds .seg__btn {
+    text-decoration: none;
+}
+
+.choose__grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 10px;
+}
+
+.choose__type {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    text-decoration: none;
+    color: var(--text-primary);
+}
+
+.choose__type:hover {
+    border-color: var(--border-focus);
+}
+
+.choose__type .mono {
+    font-size: 11.5px;
+}
+
+.danger-zone {
+    margin-top: 36px;
+    padding: 12px 16px;
+    border: 1px solid rgba(224, 82, 82, .35);
+    border-radius: var(--radius);
+}
+
+.danger-zone > summary {
+    cursor: pointer;
+    color: #f3a5a5;
+    font-weight: 600;
+}
+
+.danger-zone__form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 520px;
+    margin-top: 10px;
+    font-size: 13px;
+}
+
+.danger-zone__actions {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    justify-content: flex-end;
+}
+
+.button--danger {
+    padding: 8px 16px;
+    border-radius: var(--radius);
+    border: 1px solid var(--error);
+    background: rgba(224, 82, 82, .15);
+    color: #fff;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.button--danger:hover {
+    background: var(--error);
+}

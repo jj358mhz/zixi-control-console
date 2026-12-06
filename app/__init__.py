@@ -42,6 +42,7 @@ def create_app(config: Config | None = None) -> Flask:
     from app.admin import bp as admin_bp
     from app.auth import bp as auth_bp
     from app.main import bp as main_bp
+    from app.manage import bp as manage_bp
     from app.objects import bp as objects_bp
     from app.router import bp as router_bp
 
@@ -50,6 +51,7 @@ def create_app(config: Config | None = None) -> Flask:
     app.register_blueprint(admin_bp)
     app.register_blueprint(objects_bp)
     app.register_blueprint(router_bp)
+    app.register_blueprint(manage_bp)
 
     from app.auth.sso import sign_in_from_gate
 

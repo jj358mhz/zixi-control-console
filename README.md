@@ -46,6 +46,17 @@ HTMX, SQLite, no build step.
   last 1 hour, 6 hours, 24 hours or 7 days, with a hover readout and a table
   view. Sources add round-trip time, jitter, unrecovered packets and CC errors.
   Charts refresh every minute.
+- ✏️ **Create, edit, copy and delete** sources, channels and targets. The
+  forms are generated from the ZEN Master API spec: 45 create types and 19
+  edit forms, with required fields first, constants filled in, and pickers
+  for clusters, broadcasters, tags and sources loaded from ZEN Master.
+  Every create and edit shows exactly what will be sent before Confirm, and
+  an edit sends only the fields that changed. **Copy** makes a new object
+  from an existing one (ZEN Master can't rename a source, so this is how you
+  give one a new name). **Delete** is admin-only, asks for the name to be
+  typed, and respects termination protection. All of it honours dry-run and
+  goes in the audit log, with passwords masked in both the request and
+  ZEN Master's reply.
 - 🎚️ **Router**: an X-Y router panel. Sources are the inputs and
   pass-through channels the destinations, each labelled by its fixed outputs
   (e.g. the SRT target feeding a CSL slicer). Pick a source to arm a preset,
@@ -152,6 +163,14 @@ uv run ruff check . && uv run ruff format --check .
 The tests run against `tests/fake_zen.py`, an in-memory ZEN Master served
 through a fake `requests.Session`, so they need no network or API key.
 
+The create and edit forms come from `app/zen/form_schemas.json`, generated
+from ZEN Master's OpenAPI spec. When Zixi publishes a new spec version,
+regenerate it and commit the result:
+
+```bash
+uv run python scripts/build_form_schemas.py path/to/ZenAPI.json
+```
+
 ## 🏠 Running your own instance
 
 ```bash
@@ -233,5 +252,4 @@ Release notes use the CHANGELOG section's headings (🚀 Added, 💄 Changed, �
 
 ## 🛣️ Next up
 
-- Create / edit sources and targets from the spec's per-type create endpoints
 - Live events, clusters and broadcasters

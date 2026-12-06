@@ -12,6 +12,8 @@
         <h1>{{ obj.name }}</h1>
     </div>
     <div class="page-header__controls">
+        <a class="btn-ghost" href="{{ url_for('manage.edit', object_id=obj.id) }}" title="Edit this {{ obj.kind_label|lower }}'s settings in ZEN Master">Edit</a>
+        <a class="btn-ghost" href="{{ url_for('manage.clone', object_id=obj.id) }}" title="Create a new {{ obj.kind_label|lower }} with these settings">Copy</a>
         <label class="checkbox-row" style="font-size: 13px;"
                title="Actions are recorded in the audit log but not sent to ZEN Master">
             <input type="checkbox" id="global-dry-run">
@@ -155,6 +157,23 @@
     {% endif %}
 </section>
 {% endfor %}
+
+{% if current_user.is_admin %}
+<details class="danger-zone">
+    <summary>Delete this {{ obj.kind_label|lower }}…</summary>
+    <form method="post" action="{{ url_for('manage.delete', object_id=obj.id) }}" class="danger-zone__form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <p>This deletes <strong>{{ obj.name }}</strong> in ZEN Master{% if obj.kind == 'source' %}; channels using it lose their input{% elif obj.kind == 'channel' %}; its targets stop{% endif %}.
+            It can't be undone here. ZEN Master refuses if termination protection is on.</p>
+        <label class="scte-field"><span>Type <strong class="mono">{{ obj.name }}</strong> to confirm</span>
+            <input name="confirm_name" autocomplete="off" spellcheck="false" required></label>
+        <div class="danger-zone__actions">
+            <label class="checkbox-row"><input type="checkbox" name="dry_run" value="1"> Dry run</label>
+            <button type="submit" class="button button--danger">Delete</button>
+        </div>
+    </form>
+</details>
+{% endif %}
 
 {% include "objects/_confirm_modal.html" %}
 {% endblock %}

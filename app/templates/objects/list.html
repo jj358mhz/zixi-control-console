@@ -13,6 +13,7 @@
                title="Matches name, type, ID, status, alert text, or “muted”"
                aria-label="Filter {{ many|lower }}" value="{{ query }}">
         {% endif %}
+        <a class="button button--primary" href="{{ url_for('manage.choose', kind=kind) }}">New {{ kind_labels[kind].one|lower }}</a>
         {% if current_user.is_admin %}
         <form method="post" action="{{ url_for('admin.sync_all') }}" class="inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% from "manage/_field.html" import field %}
+{% set one = kind_labels[spec.kind].one %}
+{% block title_suffix %} — {{ 'Edit ' ~ obj.name if obj else 'New ' ~ spec.title ~ ' ' ~ one|lower }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="page-header__meta">
+            {% if obj %}<a href="{{ url_for('objects.detail', object_id=obj.id) }}">{{ obj.name }}</a> · {{ account.label }}
+            {% else %}<a href="{{ url_for('manage.choose', kind=spec.kind, account=account.id) }}">New {{ one|lower }}</a> · {{ account.label }}{% endif %}
+        </div>
+        <h1>{% if obj %}Edit {{ obj.name }}{% elif clone_of %}Copy of {{ clone_of.name }}{% else %}New {{ spec.title }} {{ one|lower }}{% endif %}</h1>
+        <p class="muted page-header__sub">
+            {% if obj %}Fields left blank or unchanged aren't sent. You'll review the changes before saving.
+            {% if spec.kind == 'source' %}ZEN Master doesn't allow renaming a source; use <a href="{{ url_for('manage.clone', object_id=obj.id) }}">Copy</a> to make one with a new name.{% endif %}
+            {% else %}You'll review exactly what's sent before it's created.{% endif %}
+            Form built from the ZEN Master API spec {{ spec_version }}.
+        </p>
+    </div>
+</div>
+
+{% if errors.get('_') %}<div class="callout callout--error">{{ errors['_'] }}</div>{% endif %}
+{% if errors and not errors.get('_') %}<div class="callout callout--error">Check the highlighted fields.</div>{% endif %}
+
+<form method="post" class="mform" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="step" value="review">
+
+    {% if spec.mode == 'create' %}
+    <div class="mform__bar">
+        <label class="mf__inline">ZEN account
+            <select name="account" class="mf__input" {% if clone_of %}disabled{% endif %}>
+                {% for a in accounts %}<option value="{{ a.id }}"{% if a.id == account.id %} selected{% endif %}>{{ a.label }}</option>{% endfor %}
+            </select>
+        </label>
+        {% if clone_of %}<input type="hidden" name="account" value="{{ account.id }}">{% endif %}
+        <label class="mf__inline">Type
+            <select class="mf__input" onchange="location.href=this.value">
+                {% for key, label in types %}
+                <option value="{{ url_for('manage.create', kind=spec.kind, type_key=key, account=account.id, clone=clone_of.id if clone_of else none) }}"{% if key == spec.type_key %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+    </div>
+    {% endif %}
+
+    <section class="card mform__group">
+        <h2>{{ 'Common fields' if spec.mode == 'update' else 'Required' }}</h2>
+        <div class="mform__fields">
+        {% for f in common %}{{ field(f, values.get(f.name, ''), errors.get(f.name), lookups, spec.mode) }}{% else %}
+        <p class="muted">None for this type.</p>{% endfor %}
+        </div>
+    </section>
+
+    {% set open_rest = errors|length > 0 or (clone_of and true) %}
+    <details class="card mform__group mform__more"{% if open_rest %} open{% endif %}>
+        <summary>{{ 'All other fields' if spec.mode == 'update' else 'Optional fields' }} <span class="muted">({{ rest|length }})</span></summary>
+        <input type="search" class="mf__input mform__filter" placeholder="Filter fields…" aria-label="Filter fields"
+               oninput="const q=this.value.toLowerCase();this.closest('details').querySelectorAll('.mf').forEach(el=>{el.hidden=q&&!el.textContent.toLowerCase().includes(q)})">
+        <div class="mform__fields">
+        {% for f in rest %}{{ field(f, values.get(f.name, ''), errors.get(f.name), lookups, spec.mode) }}{% endfor %}
+        </div>
+    </details>
+
+    <div class="mform__actions">
+        <label class="checkbox-row" title="Recorded in the audit log but not sent to ZEN Master">
+            <input type="checkbox" name="dry_run" value="1"> Dry run
+        </label>
+        <a class="btn-ghost" href="{{ url_for('objects.detail', object_id=obj.id) if obj else url_for('objects.' ~ spec.kind ~ 's') }}">Cancel</a>
+        <button type="submit" class="button button--primary">Review</button>
+    </div>
+</form>
+{% endblock %}
