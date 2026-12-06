@@ -217,6 +217,41 @@ class ZenClient:
             raise ZenAPIError("Expected a list from /scte35")
         return [r for r in result if isinstance(r, dict)]
 
+    def events(
+        self,
+        start: datetime,
+        end: datetime,
+        *,
+        max_pages: int,
+        page_size: int = 1000,
+        **filters: Any,
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """GET /events between two UTC times, following its offset paging.
+
+        Returns (events, complete): complete is False when max_pages ran out
+        before the last page.
+        """
+        rows: list[dict[str, Any]] = []
+        offset: Any = None
+        for _ in range(max_pages):
+            params: dict[str, Any] = {
+                "from": zen_timestamp(start),
+                "to": zen_timestamp(end),
+                **filters,
+            }
+            if offset is not None:
+                params["offset"] = offset
+            page = self.get("/events", **params)
+            if not isinstance(page, list):
+                raise ZenAPIError("Expected a list from /events")
+            rows.extend(r for r in page if isinstance(r, dict))
+            if len(page) < page_size:
+                return rows, True
+            offset = page[-1].get("id") if isinstance(page[-1], dict) else None
+            if offset is None:
+                return rows, False
+        return rows, False
+
     def source_preview(self, zen_id: int) -> tuple[bytes, str]:
         """The source's preview thumbnail as (bytes, content type)."""
         url = f"{self.api_base}/sources/{zen_id}/preview.jpg"

@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.10] - 2026-12-06
+
+### ✨ Added
+- **Events panel on detail pages.** Sources, channels and targets now show
+  ZEN Master's events log (`GET /events`) for the last 6 hours, 24 hours or
+  7 days, newest first. Each row has the type (error, warning, success,
+  info, user action), the event, and ZEN Master's details. Use it to see
+  why a target lost its channel or who changed an object.
+  - ZEN Master can filter events by source, pass-through channel, adaptive
+    channel, and Zixi Pull, Zixi Push, RTMP, UDP/RTP and HTTP targets.
+  - It has no filter for **SRT targets**, so for those the console reads the
+    account's events in the window (up to 10,000) and keeps the target's own.
+    The panel says when it does this, and when it stopped before the end
+    of the window.
+
 ## [0.0.9] - 2026-12-06
 
 ### 🐛 Fixed
@@ -166,7 +181,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deploy to the Utility Pi** on push to `main` and on version tags.
 
 
-[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.9...HEAD
+[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.10...HEAD
+[0.0.10]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.9...v0.0.10
 [0.0.9]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.8...v0.0.9
 [0.0.8]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.6...v0.0.7

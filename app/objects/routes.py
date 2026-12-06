@@ -31,6 +31,7 @@ from app.objects.service import (
     channel_of,
     channels_using,
     mute_window,
+    object_events,
     objects_query,
     perform_action,
     refresh_object,
@@ -42,6 +43,7 @@ from app.objects.service import (
     targets_of,
     visible_accounts,
 )
+from app.zen import events as zen_events
 from app.zen import stats as zen_stats
 from app.zen.catalog import CHANNEL, KIND_LABELS, SOURCE, STATUSES, TARGET
 from app.zen.client import ZenAPIError
@@ -194,6 +196,7 @@ def detail(object_id: int):
         related=related,
         actions=ACTIONS,
         has_stats=zen_stats.has_stats(obj.kind, obj.subtype),
+        has_events=zen_events.has_events(obj.kind, obj.subtype),
         scte35_event_id=secrets.randbelow(2**31 - 1) + 1,
         stats_ranges=zen_stats.RANGES,
         default_range=zen_stats.DEFAULT_RANGE,
@@ -354,6 +357,32 @@ def scte35_log_view(object_id: int):
     except ZenAPIError as e:
         rows, error = [], str(e)
     return render_template("objects/_scte35_log.html", rows=rows, error=error)
+
+
+@bp.route("/objects/<int:object_id>/events")
+@login_required
+def events_view(object_id: int):
+    """ZEN Master's events log for one object, over a chosen window."""
+    obj = _get_object(object_id)
+    if not zen_events.has_events(obj.kind, obj.subtype):
+        abort(404)
+    range_key = request.args.get("range", zen_events.DEFAULT_RANGE)
+    if range_key not in zen_events.RANGES:
+        range_key = zen_events.DEFAULT_RANGE
+    try:
+        log, error = object_events(obj, range_key), None
+    except ZenAPIError as e:
+        log, error = None, str(e)
+    return render_template(
+        "objects/_events.html",
+        obj=obj,
+        log=log,
+        error=error,
+        range_key=range_key,
+        ranges=zen_events.RANGES,
+        type_labels=zen_events.TYPE_LABELS,
+        type_status=zen_events.TYPE_STATUS,
+    )
 
 
 @bp.route("/targets/assign", methods=["POST"])

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Query
 
 from app.models import AuditEvent, User, ZenAccount, ZenObject, db
 from app.timefmt import parse_iso, zen_timestamp
+from app.zen import events as zen_events
 from app.zen import scte35
 from app.zen.catalog import ASSIGNABLE_TARGET_SUBTYPES, CHANNEL, SOURCE, TARGET
 from app.zen.client import ZenAPIError
@@ -464,3 +465,59 @@ def scte35_log(obj: ZenObject, hours: int = 6) -> list[dict[str, Any]]:
         row["logged_at"] = parse_iso(row.get("created_at"))
     rows.sort(key=lambda r: r["logged_at"] or datetime.min.replace(tzinfo=UTC), reverse=True)
     return rows
+
+
+# ---- events log ---------------------------------------------------------------
+
+
+@dataclass
+class EventLog:
+    rows: list[dict[str, Any]]
+    # Events ZEN Master sent, before the console kept this object's own.
+    scanned: int
+    # False when the page limit ran out, so older events may be missing.
+    complete: bool
+    # True when ZEN Master can't filter for this type and the console
+    # scanned the whole account.
+    scanned_account: bool
+
+
+def object_events(obj: ZenObject, range_key: str) -> EventLog:
+    """ZEN Master's events for one object, newest first. Raises ZenAPIError."""
+    keys = zen_events.event_keys(obj.kind, obj.subtype)
+    if keys is None:
+        raise ZenAPIError(f"ZEN Master keeps no events for {obj.subtype_label} {obj.kind}s")
+    param, object_type = keys
+    _, span = zen_events.RANGES.get(range_key, zen_events.RANGES[zen_events.DEFAULT_RANGE])
+    end = datetime.now(UTC)
+    client = client_for(obj.account)
+    if param:
+        rows, complete = client.events(
+            end - span,
+            end,
+            max_pages=zen_events.MAX_PAGES_FILTERED,
+            page_size=zen_events.PAGE_SIZE,
+            **{param: obj.zen_id},
+        )
+        mine = rows
+    else:
+        rows, complete = client.events(
+            end - span,
+            end,
+            max_pages=zen_events.MAX_PAGES_SCAN,
+            page_size=zen_events.PAGE_SIZE,
+        )
+        mine = [
+            r
+            for r in rows
+            if r.get("object_type") == object_type and str(r.get("object_id")) == str(obj.zen_id)
+        ]
+    for row in mine:
+        row["at"] = parse_iso(row.get("event_date"))
+    mine.sort(key=lambda r: r["at"] or datetime.min.replace(tzinfo=UTC), reverse=True)
+    return EventLog(
+        rows=mine[: zen_events.MAX_ROWS],
+        scanned=len(rows),
+        complete=complete,
+        scanned_account=param is None,
+    )
