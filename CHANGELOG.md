@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.8] - 2026-12-06
+
+### 💄 Changed
+- **Router headers name the ZEN objects.** Each column keeps its router label
+  and adds the Zixi term underneath: Destination → Outputs (*channel →
+  targets*), Tally (*channel status*), On air (*source*) and Preset (*next
+  source*). The cells' tooltips say the same.
+
 ## [0.0.7] - 2026-12-06
 
 ### 🚀 Added
@@ -146,7 +154,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deploy to the Utility Pi** on push to `main` and on version tags.
 
 
-[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.7...HEAD
+[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.8...HEAD
+[0.0.8]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.4...v0.0.5
