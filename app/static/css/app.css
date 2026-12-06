@@ -2389,3 +2389,45 @@ textarea.mf__input {
     color: var(--text-dim);
     max-width: 520px;
 }
+
+
+/* ==========================================================================
+   36. Raw JSON (detail page)
+   ========================================================================== */
+
+.raw-section {
+    margin-top: 28px;
+    padding: 12px 16px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+}
+
+.raw-section > summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.raw__bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 12px 0 8px;
+    font-size: 12.5px;
+}
+
+.raw__bar > span {
+    margin-right: auto;
+}
+
+.raw__json {
+    margin: 0;
+    max-height: 520px;
+    overflow: auto;
+    padding: 12px;
+    background: var(--surface, #141416);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    font-size: 12px;
+    line-height: 1.45;
+    white-space: pre;
+}

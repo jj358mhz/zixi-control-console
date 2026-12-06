@@ -86,3 +86,35 @@ def test_static_urls_carry_the_version(admin_client, account):
     html = admin_client.get("/sources").get_data(as_text=True)
     assert f"css/app.css?v={APP_VERSION}" in html
     assert f"js/objects.js?v={APP_VERSION}" in html
+
+
+# ---- raw JSON -----------------------------------------------------------------
+
+
+def test_raw_json_is_live_and_masks_secrets(admin_client, account, zen):
+    from app.models import ZenObject, db
+
+    zen.targets["srt"][0].update(
+        password="hunter2",
+        mediaconnect_flow_id=None,
+        nested={"srt_passphrase": "s3cret", "port": 9000},
+        name="srt-cdn-renamed",
+    )
+    t = db.session.query(ZenObject).filter_by(kind="target", zen_id=100).one()
+    page = admin_client.get(f"/objects/{t.id}").get_data(as_text=True)
+    assert "Raw JSON from ZEN Master" in page and f"/objects/{t.id}/raw" in page
+
+    html = admin_client.get(f"/objects/{t.id}/raw").get_data(as_text=True)
+    assert "hunter2" not in html and "s3cret" not in html
+    assert "&#34;password&#34;: &#34;••••••&#34;" in html
+    assert "&#34;port&#34;: 9000" in html and "mediaconnect_flow_id" in html
+    db.session.refresh(t)
+    assert t.name == "srt-cdn-renamed"  # the read refreshes the console's copy
+
+
+def test_raw_json_error_is_shown(admin_client, account, zen):
+    from app.models import ZenObject, db
+
+    t = db.session.query(ZenObject).filter_by(kind="target", zen_id=100).one()
+    zen.fail[("GET", "/targets/srt/100")] = (500, "Boom")
+    assert "Boom" in admin_client.get(f"/objects/{t.id}/raw").get_data(as_text=True)

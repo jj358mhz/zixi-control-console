@@ -375,7 +375,17 @@ def build_body(spec: FormSpec, values: dict[str, Any], current: dict | None = No
     return Plan(body, changes)
 
 
-SECRET_WORDS = ("password", "passphrase", "secret", "token", "private_key", "api_key", "access_key")
+SECRET_WORDS = (
+    "password",
+    "passphrase",
+    "secret",
+    "token",
+    "private_key",
+    "rsa_private",
+    "encryption_key",
+    "api_key",
+    "access_key",
+)
 
 
 def _is_secret_key(key: str) -> bool:
@@ -391,6 +401,11 @@ def _mask_deep(value: Any) -> Any:
     if isinstance(value, list):
         return [_mask_deep(v) for v in value]
     return value
+
+
+def masked_data(value: Any) -> Any:
+    """A copy of decoded JSON with every secret-looking key masked, at any depth."""
+    return _mask_deep(value)
 
 
 def masked_text(text: str) -> str:

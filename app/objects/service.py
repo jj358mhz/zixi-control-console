@@ -16,6 +16,7 @@ from app.zen import events as zen_events
 from app.zen import scte35
 from app.zen.catalog import ASSIGNABLE_TARGET_SUBTYPES, CHANNEL, SOURCE, TARGET
 from app.zen.client import ZenAPIError
+from app.zen.forms import masked_data
 from app.zen.sync import apply_row, client_for
 
 
@@ -274,6 +275,15 @@ def refresh_object(user: User, obj: ZenObject) -> Outcome:
     apply_row(obj, obj.kind, row)
     db.session.commit()
     return Outcome(True, "refresh", "Refreshed.", status_code=200)
+
+
+def raw_object(obj: ZenObject) -> dict[str, Any]:
+    """The object as ZEN Master returns it now, secrets masked. Refreshes the
+    console's copy on the way. Raises ZenAPIError."""
+    row = client_for(obj.account).get_object(obj.kind, obj.subtype, obj.zen_id)
+    apply_row(obj, obj.kind, row)
+    db.session.commit()
+    return masked_data(row)
 
 
 def assign_targets_to_channel(
