@@ -214,6 +214,18 @@ In `.env`, set `SECRET_KEY`, `FERNET_KEY`, `BOOTSTRAP_ADMIN_EMAIL` and
 Caddy's). **Back up `FERNET_KEY`**: without it, every stored ZEN API key has to
 be entered again.
 
+### Branding Authentik to match
+
+The console's mark lives in `app/static/brand/` (regenerate with
+`uv run --with pillow python scripts/make_brand.py`). Upload these in
+Authentik's admin interface so its sign-in matches the console:
+
+| Where in Authentik | Field | File |
+|---|---|---|
+| Applications → Applications → the console → Edit | Icon | `icon-512.png` |
+| Flows → the console's authentication flow → Edit | Background | `background.svg` |
+| System → Brands → Edit (affects every app on that brand) | Logo / Favicon | `wordmark.svg` / `mark.svg` |
+
 ## 🏷️ Releasing
 
 Same flow as csl-slicer-console:
