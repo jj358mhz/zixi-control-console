@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.15] - 2026-12-08
+
+### ✨ Added
+- **One brand mark everywhere.** The blue-to-teal tile with a white Z is now
+  the same file in the header, the browser tab and Authentik's sign-in.
+  The header used a typed "Z" that didn't match the favicon. New files in
+  `app/static/brand/`: `mark.svg`, `wordmark.svg` (light text, for dark
+  pages), `wordmark-dark.svg` (dark text), `icon-512.png`, `favicon-32.png`
+  and `background.svg`, plus `app/static/apple-touch-icon.png` for phone
+  home screens. `scripts/make_brand.py` regenerates them all.
+
 ## [0.0.14] - 2026-12-06
 
 ### ✨ Added
