@@ -244,23 +244,28 @@ def _track(e: dict[str, Any]) -> Track:
     )
 
 
+def live_numbers(row: dict[str, Any]) -> tuple[bool | None, float | None, float | None]:
+    """(online, stream bitrate in bps, seconds up) from a source row's status."""
+    st = _dict(row.get("status"))
+    online = st.get("online") if isinstance(st.get("online"), bool) else None
+    bps = _num(_dict(st.get("tr101")).get("bitrate"))
+    if bps is None and _num(st.get("bitrate")) is not None:
+        bps = _num(st.get("bitrate")) * 1000  # kbps
+    return online, bps, _num(st.get("up_time"))
+
+
 def summarize(row: dict[str, Any]) -> SourceStatus:
     """The page's view of a source row from GET /sources/{id}."""
     st = _dict(row.get("status"))
     tr = _dict(st.get("tr101"))
     out = SourceStatus()
 
-    online = st.get("online")
-    out.online = online if isinstance(online, bool) else None
+    out.online, bps, up = live_numbers(row)
     health = row.get("generalStatus")
     out.health = str(health) if health else None
-    up = _num(st.get("up_time"))
     out.up_for = fmt_duration(up) if up is not None and out.online else None
     out.changed = str(st["change_time"]) if st.get("change_time") else None
 
-    bps = _num(tr.get("bitrate"))
-    if bps is None and _num(st.get("bitrate")) is not None:
-        bps = _num(st.get("bitrate")) * 1000  # kbps
     out.bitrate = fmt_bps(bps) if bps is not None else None
     maxb = _num(st.get("maxbitrate"))
     out.max_bitrate = fmt_bps(maxb) if maxb else None

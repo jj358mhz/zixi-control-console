@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.19] - 2026-12-09
+
+### ✨ Added
+- **Live column on the Sources list.** Each source shows its stream
+  bitrate and how long it has been up ("30.5 Mb/s · up 8 h 11 min"), or
+  **Offline** in red. It comes from the status block in ZEN Master's
+  sources list, read at each sync, so it costs no extra API calls and
+  refreshes with the list's 30-second poll. Sources ZEN Master reports no
+  status for show a dash.
+
+### 🐛 Fixed
+- **On narrow screens the Alerts column is hidden by its class,** not by
+  its position, which the new column would have shifted.
+
 ## [0.0.18] - 2026-12-09
 
 ### ✨ Added

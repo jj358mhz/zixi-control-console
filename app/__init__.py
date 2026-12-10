@@ -80,6 +80,11 @@ def create_app(config: Config | None = None) -> Flask:
     app.add_template_filter(fmt_ago, "ago")
     app.add_template_filter(fmt_until, "until")
 
+    from app.zen.status import fmt_bps, fmt_duration
+
+    app.add_template_filter(fmt_bps, "bps")
+    app.add_template_filter(fmt_duration, "duration")
+
     # First-run bootstrap (idempotent — skips if users already exist)
     bootstrap_admin(app)
 

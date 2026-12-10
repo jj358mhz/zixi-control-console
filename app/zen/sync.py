@@ -24,6 +24,7 @@ from app.zen.catalog import (
     normalize_status,
 )
 from app.zen.client import ZenAPIError, ZenClient
+from app.zen.status import live_numbers
 
 
 def client_for(account: ZenAccount) -> ZenClient:
@@ -132,6 +133,11 @@ def apply_row(obj: ZenObject, kind: str, row: dict[str, Any]) -> None:
         obj.type_label = str(row["type"])[:64] if row.get("type") else None
         flag = row.get("enable_scte35_insertion")
         obj.scte35_insertion = None if flag is None else _truthy(flag)
+        online, bps, up = live_numbers(row)
+        obj.live_online, obj.live_bitrate = online, bps
+        obj.live_up_since = (
+            datetime.now(UTC) - timedelta(seconds=up) if online and up is not None else None
+        )
     obj.zen_updated_at = str(row.get("updated_at") or "")[:40] or None
     obj.is_active = True
     obj.last_seen_at = datetime.now(UTC)
