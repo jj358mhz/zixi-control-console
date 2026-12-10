@@ -402,6 +402,19 @@ def mask_play_tokens(text: str) -> str:
     return PLAY_TOKEN_RE.sub(rf"\g<1>{MASK}@", text)
 
 
+# A "secret-looking key": "value" pair in JSON-ish text that can't be parsed,
+# such as a reply cut short. The value may lack its closing quote.
+SECRET_PAIR_RE = re.compile(
+    r'("[^"\\]*(?:' + "|".join(SECRET_WORDS) + r')[^"\\]*"\s*:\s*")((?:[^"\\]|\\.)+)',
+    re.IGNORECASE,
+)
+
+
+def mask_secret_pairs(text: str) -> str:
+    """Text with the value of every secret-looking "key": "value" pair masked."""
+    return SECRET_PAIR_RE.sub(rf"\g<1>{MASK}", text)
+
+
 def _mask_deep(value: Any) -> Any:
     if isinstance(value, str):
         return mask_play_tokens(value)
@@ -423,13 +436,14 @@ def masked_data(value: Any) -> Any:
 def masked_text(text: str) -> str:
     """A ZEN Master reply with secret-looking keys masked, for the audit log.
 
-    Replies echo the object, passwords included; text that isn't JSON is
-    kept as it is.
+    Replies echo the object, passwords included. Text that isn't valid JSON
+    (a reply cut short, an error page) gets its play tokens and any
+    secret-looking "key": "value" pairs masked in place.
     """
     try:
         return json.dumps(_mask_deep(json.loads(text)), sort_keys=True, ensure_ascii=False)
     except (ValueError, TypeError):
-        return mask_play_tokens(text)
+        return mask_secret_pairs(mask_play_tokens(text))
 
 
 def masked(spec: FormSpec, body: dict[str, Any]) -> dict[str, Any]:
