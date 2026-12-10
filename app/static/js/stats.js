@@ -14,6 +14,7 @@
     const statusEl = root.querySelector('.stats__status');
     const summaryEl = root.querySelector('.stats__summary');
     const tableWrap = root.querySelector('.stats__table-wrap');
+    const tracksEl = root.querySelector('.stats__tracks');
     let data = null;
     let range = root.dataset.range;
     let timer = null;
@@ -30,6 +31,7 @@
         if (v == null) return '—';
         if (unit === 'bps') return fmtBps(v);
         if (unit === 'ms') return (v >= 100 ? v.toFixed(0) : v.toFixed(1)) + ' ms';
+        if (unit === 'dB') return v.toFixed(1) + ' dB';
         return Math.round(v).toLocaleString();
     }
     const spanSec = () => (data ? data.to - data.from : 3600);
@@ -64,7 +66,10 @@
     // Adds the card now and returns a function that draws its plot, so every
     // card is in the grid (and the grid's columns settled) before any plot
     // measures its width.
-    function addChart(metric) {
+    // opts.parent: the grid to add to (the main one by default); opts.t: the
+    // series' own times (a track's differ from the source's); opts.name: what
+    // the chart is of, for screen readers.
+    function addChart(metric, opts = {}) {
         const card = document.createElement('figure');
         card.className = 'chart';
         const head = document.createElement('figcaption');
@@ -86,13 +91,12 @@
         const box = document.createElement('div');
         box.className = 'chart__plot';
         card.appendChild(box);
-        chartsEl.appendChild(card);
-        return () => plot(metric, box);
+        (opts.parent || chartsEl).appendChild(card);
+        return () => plot(metric, box, opts.t || data.t, opts.name);
     }
 
-    function plot(metric, box) {
+    function plot(metric, box, t, name) {
         const W = Math.max(280, box.clientWidth);
-        const t = data.t;
         const t0 = data.from, t1 = data.to;
         const vals = metric.values;
         const max = Math.max(0, ...vals.filter(v => v != null));
@@ -103,7 +107,7 @@
         const y = v => M.top + ph - (v / yMax) * ph;
 
         const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img',
-            'aria-label': `${metric.label} over the last ${range}`});
+            'aria-label': `${name ? name + ' ' : ''}${metric.label} over the last ${range}`});
         box.appendChild(svg);
 
         // Grid + y labels (recessive)
@@ -232,8 +236,43 @@
                 : `ZEN Master has no statistics for the last ${range}.`;
             chartsEl.appendChild(p);
         }
-        data.metrics.map(addChart).forEach(draw => draw());
+        const draws = data.metrics.map(m => addChart(m));
+        draws.push(...drawTracks());
+        draws.forEach(draw => draw());
         drawTable();
+    }
+
+    // One block per track: its charts, then the content checks that stayed
+    // at zero all range, so a quiet track doesn't fill the page with flat lines.
+    function drawTracks() {
+        if (!tracksEl) return [];
+        tracksEl.replaceChildren();
+        const tracks = (data && data.tracks) || [];
+        if (!tracks.length) return [];
+        const h = document.createElement('h3');
+        h.className = 'stats__tracks-title';
+        h.textContent = 'Content quality by track';
+        tracksEl.appendChild(h);
+        const draws = [];
+        tracks.forEach(tr => {
+            const block = document.createElement('section');
+            block.className = 'track-stats';
+            const head = document.createElement('h4');
+            head.textContent = tr.label;
+            block.appendChild(head);
+            if (tr.clear.length) {
+                const p = document.createElement('p');
+                p.className = 'muted track-stats__clear';
+                p.textContent = 'None in this range: ' + tr.clear.map(c => c.toLowerCase()).join(' · ');
+                block.appendChild(p);
+            }
+            const grid = document.createElement('div');
+            grid.className = 'stats__charts';
+            block.appendChild(grid);
+            tracksEl.appendChild(block);
+            tr.metrics.forEach(m => draws.push(addChart(m, {parent: grid, t: tr.t, name: tr.label})));
+        });
+        return draws;
     }
 
     async function load() {

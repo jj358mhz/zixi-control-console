@@ -6,6 +6,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.18] - 2026-12-09
+
+### ✨ Added
+- **Content quality by track** in source statistics. ZEN Master sends a
+  series per track (PID) that the console used to drop; each track now
+  gets its own block under the source's charts:
+  - **Charts:** bitrate, picture quality (average ePSNR, video only), and
+    any content check that fired in the range: frozen video, blank
+    picture, silent audio, audio clipping, missing or corrupt frames.
+  - **Checks that stayed at zero** are listed in one line ("None in this
+    range: …") instead of drawn as flat charts.
+  - Video checks only show on video tracks and audio checks on audio
+    tracks; a track of another type gets them all.
+
+### 💄 Changed
+- **A lone chart in a row keeps its half width** instead of stretching
+  across the page.
+
 ## [0.0.17] - 2026-12-09
 
 ### ✨ Added

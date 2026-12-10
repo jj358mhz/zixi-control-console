@@ -3,8 +3,10 @@
 GET /sources/{id}/stats and GET /targets/{type}/{id}/stats take `from` and
 `to` (UTC ISO) and answer with InfluxDB-style series:
 [{"name": "source", "columns": ["time", "bitrate", ...], "values": [[...]]}].
-A source also sends per-PID series ("source_pids"); the charts use the
-object's own series only.
+A source also sends one "source_pids" series per track (PID), tagged with
+its PID and type, carrying content checks: frozen video, blank picture,
+silent audio, audio clipping, missing or corrupt frames, bitrate and
+average ePSNR. Those become the page's per-track charts.
 """
 
 from __future__ import annotations
@@ -62,6 +64,20 @@ METRICS: dict[str, tuple[Metric, ...]] = {
 }
 
 
+# Per-track metrics, in page order. Counts that stay at zero aren't charted;
+# the page lists them as clear instead. "video"/"audio" limits a metric to
+# tracks of that type (any track when the type is unknown).
+TRACK_METRICS: tuple[tuple[Metric, str | None], ...] = (
+    (Metric("bitrate", "Bitrate", "bps"), None),
+    (Metric("avg_epsnr", "Picture quality (ePSNR)", "dB"), "video"),
+    (Metric("frozen_video", "Frozen video", "count"), "video"),
+    (Metric("blank_picture", "Blank picture", "count"), "video"),
+    (Metric("silent_audio", "Silent audio", "count"), "audio"),
+    (Metric("audio_clipping", "Audio clipping", "count"), "audio"),
+    (Metric("stream_quality", "Missing or corrupt frames", "count"), None),
+)
+
+
 def has_stats(kind: str, subtype: str) -> bool:
     return kind == SOURCE or (kind == TARGET and subtype in STATS_TARGET_SUBTYPES)
 
@@ -108,6 +124,95 @@ def _main_series(result: Any) -> dict[str, Any] | None:
         ):
             return series
     return None
+
+
+def _rows(series: dict[str, Any], ti: int) -> list[tuple[float, list[Any]]]:
+    """(epoch seconds, row) for each well-formed row, oldest first."""
+    rows = []
+    for row in series["values"]:
+        if not isinstance(row, list) or len(row) <= ti:
+            continue
+        t = _epoch_seconds(row[ti])
+        if t is not None:
+            rows.append((t, row))
+    rows.sort(key=lambda r: r[0])
+    return rows
+
+
+def _track_kind(tags: dict[str, Any]) -> str | None:
+    kind = str(tags.get("type") or "").lower()
+    return "video" if "video" in kind else "audio" if "audio" in kind else None
+
+
+def shape_tracks(result: Any) -> list[dict[str, Any]]:
+    """The per-track series as [{pid, type, label, t, metrics, clear}], by PID.
+
+    metrics: what's worth a chart (bitrate and ePSNR with any value, counts
+    above zero); clear: labels of counts that stayed at zero all window.
+    """
+    if isinstance(result, dict):
+        result = [result]
+    tracks = []
+    for series in result if isinstance(result, list) else []:
+        if not (
+            isinstance(series, dict)
+            and series.get("name") == "source_pids"
+            and isinstance(series.get("columns"), list)
+            and isinstance(series.get("values"), list)
+        ):
+            continue
+        cols = [str(c) for c in series["columns"]]
+        if "time" not in cols:
+            continue
+        tags = series.get("tags") if isinstance(series.get("tags"), dict) else {}
+        kind = _track_kind(tags)
+        rows = _rows(series, cols.index("time"))
+        times = [t for t, _ in rows]
+        wanted = [
+            m
+            for m, only in TRACK_METRICS
+            if m.key in cols and (only is None or kind in (None, only))
+        ]
+        columns = {}
+        for m in wanted:
+            i = cols.index(m.key)
+            columns[m.key] = [_number(r[i]) if i < len(r) else None for _, r in rows]
+        clear = [
+            m.label
+            for m in wanted
+            if m.unit == "count"
+            and any(v is not None for v in columns[m.key])
+            and not any(v for v in columns[m.key] if v is not None)
+        ]
+        times, columns = _downsample(times, columns)
+        metrics = [
+            {"key": m.key, "label": m.label, "unit": m.unit, "values": columns[m.key]}
+            for m in wanted
+            if any(v is not None for v in columns[m.key])
+            and (m.unit != "count" or any(v for v in columns[m.key] if v is not None))
+        ]
+        if not metrics and not clear:
+            continue
+        pid = tags.get("pid")
+        tracks.append(
+            {
+                "pid": pid if isinstance(pid, int) else None,
+                "type": kind,
+                "label": " · ".join(
+                    x
+                    for x in (
+                        f"PID {pid}" if isinstance(pid, int) else "Track",
+                        str(tags.get("type") or "").capitalize() or None,
+                    )
+                    if x
+                ),
+                "t": times,
+                "metrics": metrics,
+                "clear": clear,
+            }
+        )
+    tracks.sort(key=lambda tr: (tr["pid"] is None, tr["pid"] or 0))
+    return tracks
 
 
 def _downsample(times: list[float], columns: dict[str, list[float | None]]):
@@ -168,24 +273,25 @@ def availability(cols: list[str], rows: list[list[Any]]) -> dict[str, float] | N
 
 
 def shape(kind: str, subtype: str, result: Any) -> dict[str, Any]:
-    """ZEN Master's reply as {"t": [epoch s], "metrics": [{key, label, unit, values}]}."""
+    """ZEN Master's reply as {"t": [epoch s], "metrics": [{key, label, unit, values}]},
+    plus "availability" and "tracks" for a source when the reply has them."""
+    out = _shape_main(kind, subtype, result)
+    if kind == SOURCE:
+        tracks = shape_tracks(result)
+        if tracks:
+            out["tracks"] = tracks
+    return out
+
+
+def _shape_main(kind: str, subtype: str, result: Any) -> dict[str, Any]:
     series = _main_series(result)
     if series is None:
         return {"t": [], "metrics": []}
     cols = [str(c) for c in series["columns"]]
     if "time" not in cols:
         return {"t": [], "metrics": []}
-    ti = cols.index("time")
     wanted = [m for m in METRICS.get(kind, ()) if m.key in cols]
-
-    rows = []
-    for row in series["values"]:
-        if not isinstance(row, list) or len(row) <= ti:
-            continue
-        t = _epoch_seconds(row[ti])
-        if t is not None:
-            rows.append((t, row))
-    rows.sort(key=lambda r: r[0])
+    rows = _rows(series, cols.index("time"))
 
     times = [t for t, _ in rows]
     columns: dict[str, list[float | None]] = {}

@@ -1706,7 +1706,7 @@ body.dry-run .site-main::before {
 
 .stats__charts {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
     gap: 14px;
 }
 
@@ -2520,6 +2520,30 @@ textarea.mf__input {
 }
 
 .stats__summary {
+    font-size: 13px;
+}
+
+
+/* ==========================================================================
+   39. Content quality by track (source statistics)
+   ========================================================================== */
+
+.stats__tracks-title {
+    margin: 24px 0 4px;
+    font-size: 16px;
+}
+
+.track-stats {
+    margin-top: 14px;
+}
+
+.track-stats h4 {
+    margin: 0 0 6px;
+    font-size: 14px;
+}
+
+.track-stats__clear {
+    margin: 0 0 10px;
     font-size: 13px;
 }
 
