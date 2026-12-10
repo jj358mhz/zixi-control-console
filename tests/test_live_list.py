@@ -1,4 +1,4 @@
-"""Live bitrate and uptime on the sources list (v0.0.19)."""
+"""Live bitrate and uptime on the sources (v0.0.19) and targets (v0.0.21) lists."""
 
 from __future__ import annotations
 
@@ -44,9 +44,66 @@ def test_sources_list_shows_live_column(admin_client, account, zen):
     assert "30.5 Mb/s" in html and "up 8 h 11 min" in html and "Offline" in html
 
 
-def test_live_column_is_for_sources_only(admin_client, account):
+def test_no_live_column_on_channels(admin_client, account):
     assert ">Live</th>" not in admin_client.get("/channels").get_data(as_text=True)
-    assert ">Live</th>" not in admin_client.get("/targets").get_data(as_text=True)
+
+
+# ---- targets ---------------------------------------------------------------------
+
+
+def tgt(zen_id):
+    return db.session.query(ZenObject).filter_by(kind="target", zen_id=zen_id).one()
+
+
+# Trimmed from real GET /targets/srt/{id} replies (2026-12-10).
+def target_status(up_time, net_bitrate, send_errors=0):
+    return {
+        "active_broadcaster": {"id": 20885, "name": "zixi005-mse"},
+        "ip": "52.204.165.61" if up_time else "",
+        "stats": {"net_bitrate": net_bitrate, "send_errors": send_errors},
+        "up_time": up_time,
+    }
+
+
+def test_sync_stores_target_live_state(app, account, zen):
+    zen.targets["srt"][0]["status"] = target_status(128020, 10066141, 1744)
+    zen.targets["push"][0]["status"] = target_status(0, 0)
+    sync_account(account)
+    on, off = tgt(100), tgt(101)
+    assert on.live_online is True and on.live_bitrate == 10066141
+    assert 128010 <= on.live_up_seconds <= 128030
+    assert off.live_online is False and off.live_bitrate == 0 and off.live_up_seconds is None
+
+
+def test_target_without_status_has_no_live_state(app, account, zen):
+    sync_account(account)
+    t = tgt(100)
+    assert t.live_online is None and t.live_bitrate is None and t.live_up_since is None
+
+
+def test_targets_list_shows_live_column(admin_client, account, zen):
+    zen.targets["srt"][0]["status"] = target_status(2039, 16570240)
+    zen.targets["push"][0]["status"] = target_status(0, 0)
+    sync_account(account)
+    html = admin_client.get("/targets").get_data(as_text=True)
+    assert ">Live</th>" in html and f'id="live-{tgt(100).id}"' in html
+    assert "16.6 Mb/s" in html and "up 33 min" in html and "Offline" in html
+
+
+def test_target_poll_refreshes_the_live_cell(admin_client, account, zen):
+    zen.targets["srt"][0]["status"] = target_status(30, 2_000_000)
+    account.last_synced_at = None  # due for a sync
+    db.session.commit()
+    html = admin_client.get(f"/objects/poll/target/{account.id}").get_data(as_text=True)
+    assert f'id="live-{tgt(100).id}" hx-swap-oob="true"' in html and "2.00 Mb/s" in html
+
+
+def test_channel_page_lists_its_targets_with_live_cells(admin_client, account, zen):
+    zen.targets["srt"][0]["status"] = target_status(60, 5_000_000)
+    sync_account(account)
+    ch = db.session.query(ZenObject).filter_by(kind="channel", zen_id=10).one()
+    html = admin_client.get(f"/objects/{ch.id}").get_data(as_text=True)
+    assert "5.00 Mb/s" in html
 
 
 def test_poll_refreshes_the_live_cell(admin_client, account, zen):

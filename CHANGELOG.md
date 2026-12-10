@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.21] - 2026-12-10
+
+### ✨ Added
+- **Live column on the Targets list**, like the one on Sources: each target
+  shows the bitrate it is sending and how long it has been connected
+  ("10.1 Mb/s · up 1 d 11 h"), or **Offline** in red while ZEN Master
+  reports it hasn't been up. It is read from the status block in ZEN
+  Master's target rows at each sync, so it costs no extra API calls and
+  refreshes with the 30-second poll. It also shows in a channel's target
+  list and on the target's own page.
+
+### 📝 Docs
+- The CHANGELOG's compare links now run up to this release.
+
 ## [0.0.20] - 2026-12-10
 
 ### ✨ Added
@@ -331,7 +345,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deploy to the Utility Pi** on push to `main` and on version tags.
 
 
-[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.14...HEAD
+[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.21...HEAD
+[0.0.21]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.20...v0.0.21
+[0.0.20]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.19...v0.0.20
+[0.0.19]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.18...v0.0.19
+[0.0.18]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.17...v0.0.18
+[0.0.17]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.16...v0.0.17
+[0.0.16]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.15...v0.0.16
+[0.0.15]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.14...v0.0.15
 [0.0.14]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.13...v0.0.14
 [0.0.13]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.12...v0.0.13
 [0.0.12]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.11...v0.0.12

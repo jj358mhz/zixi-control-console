@@ -244,14 +244,26 @@ def _track(e: dict[str, Any]) -> Track:
     )
 
 
-def live_numbers(row: dict[str, Any]) -> tuple[bool | None, float | None, float | None]:
-    """(online, stream bitrate in bps, seconds up) from a source row's status."""
+def live_numbers(
+    row: dict[str, Any], kind: str = "source"
+) -> tuple[bool | None, float | None, float | None]:
+    """(online, bitrate in bps, seconds up) from a source or target row's status.
+
+    A target's status has no online flag, only `up_time` (0 while it isn't
+    connected) and `stats.net_bitrate` in bps, so it counts as online while
+    `up_time` is above zero.
+    """
     st = _dict(row.get("status"))
+    up = _num(st.get("up_time"))
+    if kind == "target":
+        bps = _num(_dict(st.get("stats")).get("net_bitrate"))
+        online = None if up is None else up > 0
+        return online, bps, up
     online = st.get("online") if isinstance(st.get("online"), bool) else None
     bps = _num(_dict(st.get("tr101")).get("bitrate"))
     if bps is None and _num(st.get("bitrate")) is not None:
         bps = _num(st.get("bitrate")) * 1000  # kbps
-    return online, bps, _num(st.get("up_time"))
+    return online, bps, up
 
 
 def summarize(row: dict[str, Any]) -> SourceStatus:
