@@ -115,7 +115,7 @@ gate (`slicer-tools` group), at **[zixi.telcomjj.com](https://zixi.telcomjj.com)
 | Call                                           | Used for                        |
 |------------------------------------------------|---------------------------------|
 | `GET /sources`, `/channels`, `/targets` (paged) | Sync                           |
-| `GET /sources/{id}`, `/channels/{type}/{id}`, `/targets/{type}/{id}` | Refresh |
+| `GET /sources/{id}`, `/channels/{type}/{id}`, `/targets/{type}/{id}` | Refresh; also each enabled target at sync, for its live status |
 | `PUT` the same paths with `is_enabled` / `muted` / `muted_until` | Enable, Disable, Mute, timed Mute, Unmute |
 | `PUT /targets/assignToChannel`                 | Assign to channel               |
 | `GET /sources/{id}/preview.jpg`                | Thumbnails (cached 10 s)        |

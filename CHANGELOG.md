@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.22] - 2026-12-10
+
+### 🐛 Fixed
+- **The Targets list's Live column showed only dashes.** Unlike sources,
+  ZEN Master's `GET /targets` list leaves out each target's status, which
+  only `GET /targets/{type}/{id}` returns. Each sync now reads it with one
+  call per enabled target, four at a time and at most 100 per account. A
+  target whose call fails shows a dash and the sync carries on. Disabled
+  targets aren't read and show a dash.
+
 ## [0.0.21] - 2026-12-10
 
 ### ✨ Added
@@ -345,7 +355,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deploy to the Utility Pi** on push to `main` and on version tags.
 
 
-[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.21...HEAD
+[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.22...HEAD
+[0.0.22]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.21...v0.0.22
 [0.0.21]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.20...v0.0.21
 [0.0.20]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.19...v0.0.20
 [0.0.19]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.18...v0.0.19

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -172,6 +173,39 @@ class SyncResult:
         return f"{self.account}: {counts}{tail}"
 
 
+# GET /targets leaves out each target's live status, so a sync reads it with
+# one GET per enabled target, this many at a time, for at most this many.
+TARGET_STATUS_WORKERS = 4
+TARGET_STATUS_LIMIT = 100
+
+
+def add_target_status(client: ZenClient, targets: list[tuple[str, dict[str, Any]]]) -> None:
+    """Copy `status` from each enabled target's own GET onto its list row.
+
+    A target whose GET fails just goes without; the sync carries on.
+    """
+    wanted = [
+        (subtype, row)
+        for subtype, row in targets
+        if "status" not in row
+        and _truthy(row.get("is_enabled", True))
+        and _int_or_none(row.get("id")) is not None
+    ][:TARGET_STATUS_LIMIT]
+
+    def one(item: tuple[str, dict[str, Any]]) -> None:
+        subtype, row = item
+        try:
+            full = client.get_object(TARGET, subtype, int(row["id"]))
+        except ZenAPIError:
+            return
+        if isinstance(full.get("status"), dict):
+            row["status"] = full["status"]
+
+    if wanted:
+        with ThreadPoolExecutor(max_workers=TARGET_STATUS_WORKERS) as pool:
+            list(pool.map(one, wanted))
+
+
 def fetch_rows(client: ZenClient) -> dict[str, list[tuple[str, dict[str, Any]]]]:
     """Every source, channel and target as {kind: [(subtype, row), ...]}."""
     out: dict[str, list[tuple[str, dict[str, Any]]]] = {k: [] for k in KINDS}
@@ -180,6 +214,7 @@ def fetch_rows(client: ZenClient) -> dict[str, list[tuple[str, dict[str, Any]]]]
         out[CHANNEL].extend((channel_subtype(key, row), row) for row in rows)
     for key, rows in client.list_targets().items():
         out[TARGET].extend((TARGET_LIST_KEYS[key], row) for row in rows)
+    add_target_status(client, out[TARGET])
     return out
 
 
