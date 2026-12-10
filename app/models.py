@@ -10,6 +10,7 @@ from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import (
     Boolean,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -147,6 +148,11 @@ class ZenObject(Base):
     muted_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # A source's enable_scte35_insertion; None when ZEN Master doesn't say.
     scte35_insertion: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # A source's live state at its last sync (status.online, the stream's
+    # bitrate in bps, and when it came up); None when ZEN Master doesn't say.
+    live_online: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    live_bitrate: Mapped[float | None] = mapped_column(Float, nullable=True)
+    live_up_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # activeStates as [{type, code, short_message, message}].
     alerts_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Links to other objects, e.g. {"channel": {"subtypes": [...], "id": 12}}
@@ -180,6 +186,14 @@ class ZenObject(Base):
     def muted_until_utc(self) -> datetime | None:
         """muted_until as an aware UTC datetime, only while muted."""
         return as_utc(self.muted_until) if self.muted else None
+
+    @property
+    def live_up_seconds(self) -> float | None:
+        """How long the source has been up, if it's online."""
+        since = as_utc(self.live_up_since)
+        if not self.live_online or since is None:
+            return None
+        return max(0.0, (datetime.now(UTC) - since).total_seconds())
 
     @property
     def kind_label(self) -> str:

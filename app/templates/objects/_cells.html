@@ -61,6 +61,16 @@
 </td>
 {%- endmacro %}
 
+{# A source's live state from its last sync: bitrate and uptime, or Offline. #}
+{% macro live_cell(o, oob=false) -%}
+<td class="obj-live" id="live-{{ o.id }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+    {% if o.live_online is false %}<span class="obj-live__off">Offline</span>
+    {% elif o.live_bitrate is not none %}<span class="obj-live__rate">{{ o.live_bitrate|bps }}</span>
+        {%- set up = o.live_up_seconds %}{% if up is not none %}<div class="obj-live__up">up {{ up|duration }}</div>{% endif %}
+    {% else %}<span class="muted">—</span>{% endif %}
+</td>
+{%- endmacro %}
+
 {% macro alerts_cell(o, oob=false) -%}
 <td class="obj-alerts" id="alerts-{{ o.id }}"{% if oob %} hx-swap-oob="true"{% endif %}>
     {% for a in o.alerts[:3] %}
@@ -131,6 +141,7 @@
     {% if selectable %}<td class="obj-select"><input type="checkbox" class="obj-checkbox" value="{{ o.id }}" aria-label="Select {{ o.name }}"></td>{% endif %}
     {{ status_cell(o) }}
     {{ name_cell(o, with_thumb) }}
+    {% if o.kind == 'source' %}{{ live_cell(o) }}{% endif %}
     {{ rel_cell(o, r) }}
     {{ alerts_cell(o) }}
     {{ actions_cell(o, outcome) }}
@@ -140,6 +151,7 @@
 {% macro oob(o, r, outcome=none) -%}
 <template>
     {{ status_cell(o, oob=true) }}
+    {% if o.kind == 'source' %}{{ live_cell(o, oob=true) }}{% endif %}
     {{ rel_cell(o, r, oob=true) }}
     {{ alerts_cell(o, oob=true) }}
     {{ actions_cell(o, outcome, oob=true) }}
@@ -152,8 +164,9 @@
     {% if selectable %}<th class="obj-select"></th>{% endif %}
     <th>Status</th>
     <th>Name</th>
+    {% if kind == 'source' %}<th title="From the last sync, every 30 seconds">Live</th>{% endif %}
     <th>{% if kind == 'source' %}Channels{% elif kind == 'channel' %}Source → Targets{% else %}Channel{% endif %}</th>
-    <th>Alerts</th>
+    <th class="obj-alerts-head">Alerts</th>
     <th>Actions</th>
 </tr>
 </thead>

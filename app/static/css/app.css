@@ -1635,7 +1635,7 @@ body.dry-run .site-main::before {
 
 @media (max-width: 900px) {
     .obj-alerts,
-    .obj-table th:nth-child(5) {
+    .obj-alerts-head {
         display: none;
     }
 
@@ -2545,5 +2545,29 @@ textarea.mf__input {
 .track-stats__clear {
     margin: 0 0 10px;
     font-size: 13px;
+}
+
+
+/* ==========================================================================
+   40. Live column (sources list)
+   ========================================================================== */
+
+.obj-live {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.obj-live__rate {
+    font-weight: 600;
+}
+
+.obj-live__up {
+    font-size: 12px;
+    color: var(--text-dim);
+}
+
+.obj-live__off {
+    color: var(--st-bad);
+    font-weight: 600;
 }
 
