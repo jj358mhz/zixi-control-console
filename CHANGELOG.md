@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.20] - 2026-12-10
+
+### ✨ Added
+- **API key expiry reminder.** ZEN Master's API doesn't report when a key
+  expires, so each ZEN account now takes an **API key expires on** date
+  (ZEN Accounts → Edit). Then:
+  - The accounts list shows it with the days left.
+  - From 30 days before, admins see a banner on every page naming the
+    account, the date, and how to replace the key; it turns red once the
+    key has expired.
+  - Changing the date is recorded in the admin audit log.
+
 ## [0.0.19] - 2026-12-09
 
 ### ✨ Added

@@ -3,7 +3,14 @@
 from __future__ import annotations
 
 from flask_wtf import FlaskForm
-from wtforms import BooleanField, PasswordField, SelectMultipleField, StringField, SubmitField
+from wtforms import (
+    BooleanField,
+    DateField,
+    PasswordField,
+    SelectMultipleField,
+    StringField,
+    SubmitField,
+)
 from wtforms.validators import URL, DataRequired, Email, Length, Optional
 from wtforms.widgets import CheckboxInput, ListWidget
 
@@ -26,6 +33,12 @@ class ZenAccountForm(FlaskForm):
         "decide what the console can see and change. Required when adding an account; "
         "leave blank on edit to keep the current key.",
         render_kw={"autocomplete": "off"},
+    )
+    api_key_expires_on = DateField(
+        "API key expires on",
+        validators=[Optional()],
+        description="The key's Expiration Date in ZEN Master, which its API doesn't report. "
+        "Admins see a warning from 30 days before. Update it when you paste a new key.",
     )
     submit = SubmitField("Save")
 

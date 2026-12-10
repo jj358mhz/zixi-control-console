@@ -88,6 +88,7 @@ def new_account():
                 label=label,
                 api_base=form.api_base.data.strip().rstrip("/"),
                 api_key_encrypted=encrypt(form.api_key.data.strip()),
+                api_key_expires_on=form.api_key_expires_on.data,
             )
             db.session.add(account)
             record("zen_account", "create", f"Added ZEN account {label}", label)
@@ -120,6 +121,9 @@ def edit_account(account_id: int):
             if form.api_key.data:
                 changed.append("API key")
                 account.api_key_encrypted = encrypt(form.api_key.data.strip())
+            if form.api_key_expires_on.data != account.api_key_expires_on:
+                changed.append("key expiry")
+                account.api_key_expires_on = form.api_key_expires_on.data
             record(
                 "zen_account",
                 "update",

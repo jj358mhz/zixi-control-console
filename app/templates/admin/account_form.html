@@ -6,7 +6,7 @@
     <h1>{% if mode == 'new' %}Add ZEN Account{% else %}Edit ZEN Account{% endif %}</h1>
     <form method="post" novalidate>
         {{ form.hidden_tag() }}
-        {% for field in [form.label, form.api_base, form.api_key] %}
+        {% for field in [form.label, form.api_base, form.api_key, form.api_key_expires_on] %}
         <div class="field">
             {{ field.label }}
             {% if field.name == 'api_key' %}

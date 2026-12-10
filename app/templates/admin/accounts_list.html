@@ -10,7 +10,7 @@
 {% if accounts %}
 <table class="data-table">
     <thead>
-    <tr><th>Label</th><th>API base</th><th>API key</th><th>Objects</th><th>Last sync</th><th></th></tr>
+    <tr><th>Label</th><th>API base</th><th>API key</th><th>Key expires</th><th>Objects</th><th>Last sync</th><th></th></tr>
     </thead>
     <tbody>
     {% for a in accounts %}
@@ -19,6 +19,10 @@
             {% if a.is_paused %}<span class="badge badge--paused">Paused</span>{% endif %}</td>
         <td class="mono">{{ a.api_base }}</td>
         <td class="mono">{{ previews[a.id] }}</td>
+        <td class="nowrap">{% if a.api_key_expires_on %}{{ a.api_key_expires_on.strftime('%b %-d, %Y') }}
+            {%- set days = a.key_days_left %}
+            <div class="key-expiry key-expiry--{{ a.key_expiry_state or 'ok' }}">{% if days < 0 %}expired {{ -days }} day{{ '' if days == -1 else 's' }} ago{% elif days == 0 %}expires today{% else %}in {{ days }} day{{ '' if days == 1 else 's' }}{% endif %}</div>
+            {%- else %}<span class="muted" title="Set it with Edit">not set</span>{% endif %}</td>
         <td>{{ active[a.id].source }} sources · {{ active[a.id].channel }} channels · {{ active[a.id].target }} targets</td>
         <td>
             {{ a.last_synced_at|ago }}

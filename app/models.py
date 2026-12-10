@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -26,6 +27,9 @@ from app.zen.catalog import (
     PROBLEM_STATUSES,
     subtype_label,
 )
+
+# Warn admins this many days before a ZEN API key expires.
+KEY_WARN_DAYS = 30
 
 
 def utcnow() -> datetime:
@@ -87,6 +91,9 @@ class ZenAccount(Base):
     last_sync_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     # A paused account isn't synced, and its objects are left out of lists.
     is_paused: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # When the account's ZEN API key expires, as entered by an admin (ZEN
+    # Master's API doesn't report it). Drives the warning banner.
+    api_key_expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -95,6 +102,23 @@ class ZenAccount(Base):
         back_populates="account", cascade="all, delete-orphan"
     )
     users: Mapped[list[User]] = relationship(secondary="user_accounts", back_populates="accounts")
+
+    @property
+    def key_days_left(self) -> int | None:
+        """Days until the API key expires (negative once it has), if known."""
+        if self.api_key_expires_on is None:
+            return None
+        return (self.api_key_expires_on - datetime.now(UTC).date()).days
+
+    @property
+    def key_expiry_state(self) -> str | None:
+        """'expired', 'soon' (within KEY_WARN_DAYS) or None."""
+        days = self.key_days_left
+        if days is None:
+            return None
+        if days < 0:
+            return "expired"
+        return "soon" if days <= KEY_WARN_DAYS else None
 
     def __repr__(self) -> str:
         return f"<ZenAccount {self.label}>"
