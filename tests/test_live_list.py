@@ -113,3 +113,21 @@ def test_poll_refreshes_the_live_cell(admin_client, account, zen):
     html = admin_client.get(f"/objects/poll/source/{account.id}").get_data(as_text=True)
     s = src(1)
     assert f'id="live-{s.id}" hx-swap-oob="true"' in html and "2.00 Mb/s" in html
+
+
+def test_sync_reads_status_per_enabled_target(app, account, zen):
+    zen.targets["srt"][0]["status"] = target_status(60, 5_000_000)
+    zen.targets["push"][0].update(is_enabled=0, status=target_status(60, 1))
+    zen.calls.clear()
+    sync_account(account)
+    gets = [path for method, path, _ in zen.calls if method == "GET"]
+    assert "/targets/srt/100" in gets and "/targets/push/101" not in gets
+    assert tgt(100).live_bitrate == 5_000_000 and tgt(101).live_bitrate is None
+
+
+def test_a_failing_target_get_does_not_stop_the_sync(app, account, zen):
+    zen.targets["srt"][0]["status"] = target_status(60, 5_000_000)
+    zen.targets["push"][0]["status"] = target_status(60, 7_000_000)
+    zen.fail[("GET", "/targets/srt/100")] = (500, "Boom")
+    result = sync_account(account)
+    assert result.ok and tgt(100).live_bitrate is None and tgt(101).live_bitrate == 7_000_000

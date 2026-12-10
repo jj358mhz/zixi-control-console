@@ -145,6 +145,12 @@ class FakeZen:
             # Like the real ZEN Master: any paging parameter empties every group.
             paged = "page" in params or "pageSize" in params
             out = {k: [] if paged else deepcopy(v) for k, v in groups.items()}
+            if path == "/targets":
+                # Like the real ZEN Master: target rows in the list carry no
+                # status; only GET /targets/{type}/{id} does.
+                for rows in out.values():
+                    for row in rows:
+                        row.pop("status", None)
             return FakeResponse(200, {"success": True, "result": out})
         if method == "PUT" and path == "/targets/assignToChannel":
             ch = json["passthrough_channel_id"]
