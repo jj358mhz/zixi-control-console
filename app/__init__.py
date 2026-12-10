@@ -67,6 +67,18 @@ def create_app(config: Config | None = None) -> Flask:
             values["v"] = APP_VERSION
 
     @app.context_processor
+    def inject_key_warnings() -> dict:
+        """ZEN accounts whose API key expires soon or has expired, for admins."""
+        from flask_login import current_user
+
+        from app.models import ZenAccount, db
+
+        if not (current_user.is_authenticated and current_user.is_admin):
+            return {"key_warnings": []}
+        accounts = db.session.query(ZenAccount).filter(ZenAccount.api_key_expires_on.isnot(None))
+        return {"key_warnings": [a for a in accounts if a.key_expiry_state]}
+
+    @app.context_processor
     def inject_globals() -> dict:
         return {
             "app_version": APP_VERSION,
