@@ -1,0 +1,69 @@
+{% import "objects/_cells.html" as cells with context %}
+<div class="stats__head">
+    <h2>Live status</h2>
+    <span class="muted status-panel__when">Read live from ZEN Master, every minute.</span>
+    <button type="button" class="button button--action" hx-get="{{ url_for('objects.status_view', object_id=obj.id) }}"
+            hx-target="#live-status" title="Read it again">↻</button>
+</div>
+{% if error %}
+<p class="muted">Couldn't read the source's status: {{ error }}</p>
+{% elif st.empty %}
+<p class="muted">ZEN Master reports no status for this source.</p>
+{% else %}
+<div class="status-panel">
+    <div class="card status-card">
+        <h3>Stream</h3>
+        <dl class="detail-facts">
+            <dt>State</dt>
+            <dd>{% if st.online is none %}—{% elif st.online %}<span class="badge badge--status badge--status--good">Online</span>{% else %}<span class="badge badge--status badge--status--bad">Offline</span>{% endif %}
+                {%- if st.up_for %} for {{ st.up_for }}{% endif %}
+                {%- if st.health and st.health != 'good' %} <span class="muted">· ZEN Master says {{ st.health }}</span>{% endif %}</dd>
+            {% if st.changed %}<dt>Last change</dt><dd class="mono">{{ st.changed }}</dd>{% endif %}
+            {% if st.bitrate %}<dt>Bitrate</dt><dd>{{ st.bitrate }}{% if st.max_bitrate %} <span class="muted">of {{ st.max_bitrate }} max</span>{% endif %}{% if st.vbr is not none %} <span class="muted">· {{ 'VBR' if st.vbr else 'CBR' }}</span>{% endif %}</dd>{% endif %}
+            {% if st.broadcaster %}<dt>Broadcaster</dt><dd>{{ st.broadcaster }}{% if st.broadcaster_address %} <span class="muted mono">{{ st.broadcaster_address }}</span>{% endif %}</dd>{% endif %}
+            {% if st.input %}<dt>Input</dt><dd>{{ st.input }}</dd>{% endif %}
+            {% if st.software %}<dt>Sender</dt><dd>{{ st.software }}</dd>{% endif %}
+            {% if st.encryption %}<dt>Encryption</dt><dd>{{ st.encryption }}</dd>{% endif %}
+            {% for label, value in st.packets %}<dt>{{ label }}</dt><dd class="mono">{{ value }}</dd>{% endfor %}
+        </dl>
+    </div>
+    {% if st.tr101 %}
+    <div class="card status-card">
+        <h3>TR 101 290</h3>
+        <p class="status-checks">
+            {% for label, ok in [('Priority 1', st.p1_ok), ('Priority 2', st.p2_ok)] %}
+            {% if ok is not none %}<span class="badge badge--status badge--status--{{ 'good' if ok else 'bad' }}">{{ label }} {{ 'OK' if ok else 'errors' }}</span>{% endif %}
+            {% endfor %}
+        </p>
+        {% if st.tr101_note %}<p class="muted">{{ st.tr101_note }}</p>{% endif %}
+        {% if st.failing %}
+        <table class="data-table status-table">
+            <thead><tr><th>Check</th><th>Type</th><th class="num">Count</th></tr></thead>
+            <tbody>{% for c in st.failing %}
+            <tr><td>{{ c.name }}{% if c.pid is not none %} <span class="muted mono">PID {{ c.pid }}</span>{% endif %}</td><td>{{ c.kind }}</td><td class="num mono">{{ '{:,}'.format(c.count) }}</td></tr>
+            {% endfor %}</tbody>
+        </table>
+        {% elif st.checks_run %}
+        <p class="muted">All {{ st.checks_run }} checks clear.</p>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+{% if st.tracks %}
+<div class="card status-card status-card--wide">
+    <h3>Tracks{% if st.program %} <span class="muted">· {{ st.program }}</span>{% endif %}</h3>
+    <table class="data-table status-table">
+        <thead><tr><th class="num">PID</th><th>Codec</th><th>Details</th><th class="num">Bitrate</th><th>Problems</th></tr></thead>
+        <tbody>{% for t in st.tracks %}
+        <tr>
+            <td class="num mono">{{ t.pid if t.pid is not none else '—' }}</td>
+            <td class="nowrap">{{ t.codec }}</td>
+            <td>{{ t.detail or '—' }}</td>
+            <td class="num nowrap">{{ t.bitrate }}</td>
+            <td>{% if t.problems %}{{ t.problems|join(', ') }}{% else %}<span class="muted">None</span>{% endif %}</td>
+        </tr>
+        {% endfor %}</tbody>
+    </table>
+</div>
+{% endif %}
+{% endif %}

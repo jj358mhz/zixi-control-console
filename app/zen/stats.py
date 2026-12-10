@@ -48,7 +48,9 @@ METRICS: dict[str, tuple[Metric, ...]] = {
         Metric("bitrate", "Bitrate", "bps"),
         Metric("rtt", "Round-trip time", "ms"),
         Metric("jitter", "Jitter", "ms"),
+        Metric("recovered", "Packets recovered", "count"),
         Metric("not_recovered", "Packets not recovered", "count"),
+        Metric("reconnections", "Reconnections", "count"),
         Metric("tr101_cc_errors", "TR 101 290 CC errors", "count"),
     ),
     TARGET: (
@@ -125,6 +127,46 @@ def _downsample(times: list[float], columns: dict[str, list[float | None]]):
     return out_t, out_c
 
 
+def _mostly_rising(values: list[float]) -> bool:
+    """True for a running total: it rises on most steps (a per-interval
+    figure stays flat, such as 60 s of uptime in every minute)."""
+    steps = list(zip(values, values[1:], strict=False))
+    return len(steps) >= 2 and sum(b > a for a, b in steps) >= 0.8 * len(steps)
+
+
+def _increase(values: list[float]) -> float:
+    """How much a running total grew, counting a reset as a fresh start."""
+    return sum(b - a if b >= a else b for a, b in zip(values, values[1:], strict=False))
+
+
+def availability(cols: list[str], rows: list[list[Any]]) -> dict[str, float] | None:
+    """Share of the window a source was up, from total_uptime/total_downtime.
+
+    The spec only says these are durations in seconds. If uptime reads as a
+    running total, both are taken as running totals and their growth is
+    used; otherwise each point is taken as that interval's share.
+    """
+    if "total_uptime" not in cols or "total_downtime" not in cols:
+        return None
+    ui, di = cols.index("total_uptime"), cols.index("total_downtime")
+    pairs = [
+        (_number(r[ui]), _number(r[di]))
+        for r in rows
+        if isinstance(r, list) and len(r) > max(ui, di)
+    ]
+    pairs = [(u, d) for u, d in pairs if u is not None and d is not None]
+    if not pairs:
+        return None
+    ups, downs = [u for u, _ in pairs], [d for _, d in pairs]
+    if _mostly_rising(ups):
+        up, down = _increase(ups), _increase(downs)
+    else:
+        up, down = sum(ups), sum(downs)
+    if up + down <= 0:
+        return None
+    return {"percent": round(100 * up / (up + down), 2), "downtime_s": round(down)}
+
+
 def shape(kind: str, subtype: str, result: Any) -> dict[str, Any]:
     """ZEN Master's reply as {"t": [epoch s], "metrics": [{key, label, unit, values}]}."""
     series = _main_series(result)
@@ -155,10 +197,14 @@ def shape(kind: str, subtype: str, result: Any) -> dict[str, Any]:
             values = [v * scale if v is not None else None for v in values]
         columns[m.key] = values
 
+    summary = availability(cols, [r for _, r in rows]) if kind == SOURCE else None
     times, columns = _downsample(times, columns)
     metrics = [
         {"key": m.key, "label": m.label, "unit": m.unit, "values": columns[m.key]}
         for m in wanted
         if any(v is not None for v in columns[m.key])
     ]
-    return {"t": times, "metrics": metrics}
+    out: dict[str, Any] = {"t": times, "metrics": metrics}
+    if summary:
+        out["availability"] = summary
+    return out

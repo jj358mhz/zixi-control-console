@@ -65,6 +65,14 @@
     </div>
 </div>
 
+{% if obj.kind == 'source' %}
+<section class="live-status" id="live-status"
+         hx-get="{{ url_for('objects.status_view', object_id=obj.id) }}" hx-trigger="load, every 60s">
+    <div class="stats__head"><h2>Live status</h2></div>
+    <p class="muted">Loading…</p>
+</section>
+{% endif %}
+
 {% if has_stats %}
 <section class="stats" id="stats"
          data-url="{{ url_for('objects.stats', object_id=obj.id) }}"
@@ -78,6 +86,7 @@
                     title="Last {{ label }}">{{ key }}</button>
             {% endfor %}
         </div>
+        <span class="stats__summary" title="From ZEN Master's uptime and downtime for this range"></span>
         <span class="stats__status muted" aria-live="polite"></span>
     </div>
     <div class="stats__charts"></div>

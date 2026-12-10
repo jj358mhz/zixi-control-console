@@ -17,6 +17,8 @@ from app.zen import scte35
 from app.zen.catalog import ASSIGNABLE_TARGET_SUBTYPES, CHANNEL, SOURCE, TARGET
 from app.zen.client import ZenAPIError
 from app.zen.forms import masked_data, masked_text
+from app.zen.status import SourceStatus
+from app.zen.status import summarize as summarize_status
 from app.zen.sync import apply_row, client_for
 
 
@@ -286,6 +288,15 @@ def raw_object(obj: ZenObject) -> dict[str, Any]:
     apply_row(obj, obj.kind, row)
     db.session.commit()
     return masked_data(row)
+
+
+def live_status(obj: ZenObject) -> SourceStatus:
+    """A source's status as ZEN Master reports it now, shaped for the page.
+    Refreshes the console's copy on the way. Raises ZenAPIError."""
+    row = client_for(obj.account).get_object(obj.kind, obj.subtype, obj.zen_id)
+    apply_row(obj, obj.kind, row)
+    db.session.commit()
+    return summarize_status(row)
 
 
 class NoPlayLink(Exception):

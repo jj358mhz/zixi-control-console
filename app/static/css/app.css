@@ -2473,3 +2473,53 @@ textarea.mf__input {
     margin: 6px 0 16px;
     font-size: 12px;
 }
+
+
+/* ==========================================================================
+   38. Live status (source detail page)
+   ========================================================================== */
+
+.live-status {
+    margin-top: 28px;
+}
+
+.status-panel__when {
+    font-size: 12.5px;
+}
+
+.status-panel {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 16px;
+}
+
+.status-card h3 {
+    margin: 0 0 12px;
+    font-size: 15px;
+}
+
+.status-card--wide {
+    margin-top: 16px;
+}
+
+.status-checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 10px;
+}
+
+.status-table {
+    font-size: 13px;
+}
+
+.status-table .num,
+.stats-summary .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.stats__summary {
+    font-size: 13px;
+}
+

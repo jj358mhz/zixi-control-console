@@ -12,6 +12,7 @@
     if (!root) return;
     const chartsEl = root.querySelector('.stats__charts');
     const statusEl = root.querySelector('.stats__status');
+    const summaryEl = root.querySelector('.stats__summary');
     const tableWrap = root.querySelector('.stats__table-wrap');
     let data = null;
     let range = root.dataset.range;
@@ -39,12 +40,13 @@
             : d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
     }
 
-    // Round tick steps (1, 2, 5 × 10^n) from 0 to the max.
-    function niceTicks(max, count) {
+    // Round tick steps (1, 2, 5 × 10^n) from 0 to the max, no finer than
+    // minStep (1 for counts, so a chart peaking at 1 doesn't label 0.5 as "1").
+    function niceTicks(max, count, minStep) {
         if (!(max > 0)) return [0, 1];
         const raw = max / count;
         const pow = Math.pow(10, Math.floor(Math.log10(raw)));
-        const step = [1, 2, 5, 10].map(m => m * pow).find(s => s >= raw);
+        const step = Math.max([1, 2, 5, 10].map(m => m * pow).find(s => s >= raw), minStep || 0);
         const ticks = [];
         for (let v = 0; v <= max + step * 0.001; v += step) ticks.push(v);
         if (ticks[ticks.length - 1] < max) ticks.push(ticks[ticks.length - 1] + step);
@@ -94,7 +96,7 @@
         const t0 = data.from, t1 = data.to;
         const vals = metric.values;
         const max = Math.max(0, ...vals.filter(v => v != null));
-        const ticks = niceTicks(max, 3);
+        const ticks = niceTicks(max, 3, metric.unit === 'count' ? 1 : 0);
         const yMax = ticks[ticks.length - 1] || 1;
         const pw = W - M.left - M.right, ph = H - M.top - M.bottom;
         const x = s => M.left + ((s - t0) / (t1 - t0)) * pw;
@@ -202,8 +204,25 @@
         tableWrap.replaceChildren(table);
     }
 
+    function fmtSpan(sec) {
+        if (sec < 60) return `${Math.round(sec)} s`;
+        if (sec < 3600) return `${Math.round(sec / 60)} min`;
+        if (sec < 86400) return `${Math.floor(sec / 3600)} h ${Math.round(sec % 3600 / 60)} min`;
+        return `${Math.floor(sec / 86400)} d ${Math.round(sec % 86400 / 3600)} h`;
+    }
+
+    // "Up 99.82% · 2 min down" for sources, when ZEN Master sends up/downtime.
+    function drawSummary() {
+        if (!summaryEl) return;
+        const a = data && data.availability;
+        summaryEl.textContent = a
+            ? `Up ${a.percent}%` + (a.downtime_s > 0 ? ` · ${fmtSpan(a.downtime_s)} down` : '')
+            : '';
+    }
+
     function render() {
         chartsEl.replaceChildren();
+        drawSummary();
         if (!data) return;
         if (!data.metrics.length) {
             const p = document.createElement('p');
