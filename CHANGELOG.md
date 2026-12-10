@@ -6,6 +6,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.17] - 2026-12-09
+
+### ✨ Added
+- **Live status on source pages.** A new panel, read from ZEN Master when
+  the page opens and every minute after, shows:
+  - **Stream:** online or offline and for how long, the last change,
+    bitrate against its maximum, VBR or CBR, the active broadcaster with
+    its public and private address, the input, the sending software,
+    encryption, and packet counts (received, recovered by FEC and ARQ,
+    dropped).
+  - **TR 101 290:** whether priority 1 and 2 checks pass, and any check
+    with a non-zero count, by type and PID.
+  - **Tracks:** each video and audio track in the program, with its codec,
+    resolution and frame rate or channels and sample rate, bitrate, and
+    problems such as CC errors, lost frames, freezes or silence.
+- **More source statistics.** Charts for packets recovered and
+  reconnections, next to the existing ones, and the share of the chosen
+  range the source was up ("Up 99.58% · 15 s down") from ZEN Master's
+  uptime and downtime.
+
+### 🐛 Fixed
+- **Count charts with small values** labelled their axis "0, 1, 1"; ticks
+  on counts are now whole numbers.
+
 ## [0.0.16] - 2026-12-09
 
 ### 🔒 Security

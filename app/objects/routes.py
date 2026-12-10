@@ -32,6 +32,7 @@ from app.objects.service import (
     can_access,
     channel_of,
     channels_using,
+    live_status,
     mute_window,
     object_events,
     objects_query,
@@ -387,6 +388,20 @@ def events_view(object_id: int):
         type_labels=zen_events.TYPE_LABELS,
         type_status=zen_events.TYPE_STATUS,
     )
+
+
+@bp.route("/objects/<int:object_id>/status")
+@login_required
+def status_view(object_id: int):
+    """A source's live status panel, read from ZEN Master now."""
+    obj = _get_object(object_id)
+    if obj.kind != "source":
+        abort(404)
+    try:
+        st, error = live_status(obj), None
+    except ZenAPIError as e:
+        st, error = None, str(e)
+    return render_template("objects/_status.html", obj=obj, st=st, error=error)
 
 
 @bp.route("/objects/<int:object_id>/raw")
