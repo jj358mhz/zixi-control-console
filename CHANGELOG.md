@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.16] - 2026-12-09
+
+### 🔒 Security
+- **Old audit entries are masked too.** Entries written before v0.0.14 could
+  hold an object's password and its `zixi://` play token, because enable,
+  disable, mute, assign, refresh and router takes stored ZEN Master's reply
+  as-is. A database migration masks them in place on deploy, the same way
+  new entries are masked, then runs `VACUUM` so the old values don't linger
+  in the SQLite file. It can't be undone. Backups taken before this release
+  still hold the old values.
+- **Replies cut short are masked properly.** The audit log keeps the first
+  2,000 characters of a reply. A cut-off reply isn't valid JSON, so masking
+  only hid play tokens in it; secret-looking `"key": "value"` pairs in such
+  text are now masked as well.
+
 ## [0.0.15] - 2026-12-08
 
 ### ✨ Added
