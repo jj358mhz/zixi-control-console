@@ -213,7 +213,7 @@ class ZenObject(Base):
 
     @property
     def live_up_seconds(self) -> float | None:
-        """How long the source has been up, if it's online."""
+        """How long the source or target has been up, if it's online."""
         since = as_utc(self.live_up_since)
         if not self.live_online or since is None:
             return None

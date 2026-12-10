@@ -133,7 +133,8 @@ def apply_row(obj: ZenObject, kind: str, row: dict[str, Any]) -> None:
         obj.type_label = str(row["type"])[:64] if row.get("type") else None
         flag = row.get("enable_scte35_insertion")
         obj.scte35_insertion = None if flag is None else _truthy(flag)
-        online, bps, up = live_numbers(row)
+    if kind in (SOURCE, TARGET):
+        online, bps, up = live_numbers(row, kind)
         obj.live_online, obj.live_bitrate = online, bps
         obj.live_up_since = (
             datetime.now(UTC) - timedelta(seconds=up) if online and up is not None else None

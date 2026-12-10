@@ -27,6 +27,8 @@ HTMX, SQLite, no build step.
       a target's channel
     - its active alerts
     - a thumbnail preview, on source rows
+    - on sources and targets, a **Live** column: bitrate and time up, or
+      Offline, from the last sync
   You can filter as you type, filter by status with chips, and collapse
   account sections.
 - 🎛️ **Actions**: **Enable / Disable** (asks for confirmation), **Mute /
