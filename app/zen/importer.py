@@ -1,0 +1,957 @@
+"""Read a commissioning workbook and plan it against ZEN Master (issue #32).
+
+Plan only: nothing here writes to ZEN. `read_workbook` turns the uploaded
+.xlsx into rows keyed by the column keys in `workbook.SHEETS`, tolerating
+what Excel does to values. `make_plan` resolves each path against the
+cluster's defaults and ZEN's current objects, and says per object whether it
+would be created, updated (and how), left unchanged, or can't be done.
+
+Rows match ZEN objects by name: sources among all sources, channels among
+pass-through channels, targets among SRT targets. A blank cell never clears
+anything.
+"""
+
+from __future__ import annotations
+
+import io
+import zipfile
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import Any
+
+from openpyxl import load_workbook
+
+from app.zen.workbook import (
+    CHANNEL_BROADCASTER_CHOICES,
+    DEFAULTED,
+    FIRST_ROW,
+    SHEETS,
+    SOURCE_BROADCASTER_CHOICES,
+    SOURCE_MODES,
+    TARGET_MODES,
+    Column,
+)
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_PATHS = 5000
+PLANNED_SHEETS = ("Defaults", "Paths")  # Clusters and Broadcasters: reference only for now
+
+CREATE, UPDATE, UNCHANGED, ERROR = "create", "update", "unchanged", "error"
+ACTION_ORDER = {ERROR: 0, CREATE: 1, UPDATE: 2, UNCHANGED: 3}
+
+
+class WorkbookError(ValueError):
+    """The upload can't be read as a workbook at all."""
+
+
+# ---- reading ---------------------------------------------------------------------
+
+
+@dataclass
+class Row:
+    sheet: str
+    number: int  # the Excel row number
+    values: dict[str, Any]
+    problems: list[str] = field(default_factory=list)  # cell-level, found while reading
+
+    def where(self) -> str:
+        return f"{self.sheet} row {self.number}"
+
+
+@dataclass
+class Parsed:
+    rows: dict[str, list[Row]]
+    problems: list[str]  # workbook-level
+
+
+def _clean(value: Any) -> Any:
+    if isinstance(value, str):
+        value = value.strip()
+        return value or None
+    return value
+
+
+def _as_int(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        raise ValueError
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if value.is_integer():
+            return int(value)
+        raise ValueError
+    text = str(value).replace(",", "").strip()
+    if text.endswith(".0"):
+        text = text[:-2]
+    return int(text)
+
+
+def _as_number(value: Any) -> float:
+    if isinstance(value, bool):
+        raise ValueError
+    return float(str(value).replace(",", "").strip()) if isinstance(value, str) else float(value)
+
+
+_YES = {"yes", "y", "true", "1", "on"}
+_NO = {"no", "n", "false", "0", "off"}
+
+
+def _as_yes_no(value: Any) -> bool:
+    text = str(value).strip().lower()
+    if isinstance(value, float) and value.is_integer():
+        text = str(int(value))
+    if text in _YES:
+        return True
+    if text in _NO:
+        return False
+    raise ValueError
+
+
+def _as_text(value: Any) -> str:
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))  # a port or ID typed into a text cell
+    return str(value)
+
+
+def convert(col: Column, raw: Any) -> tuple[Any, str | None]:
+    """A cell's value as Python, or a problem to report."""
+    value = _clean(raw)
+    if value is None:
+        return None, None
+    try:
+        if col.kind in ("int", "zen_id"):
+            v = _as_int(value)
+            if v < 0:
+                raise ValueError
+            return v, None
+        if col.kind == "number":
+            v = _as_number(value)
+            if v < 0:
+                raise ValueError
+            return v, None
+        if col.choices == "YesNo":
+            return _as_yes_no(value), None
+    except (TypeError, ValueError):
+        what = {"number": "a number", "int": "a whole number", "zen_id": "a whole number"}
+        return None, f"{col.header}: “{value}” isn't {what.get(col.kind, 'Yes or No')}"
+    return _as_text(value), None
+
+
+def _header_map(ws_rows: list[tuple], cols: list[Column]) -> tuple[dict[str, int], list[str]]:
+    by_header = {c.header.strip().lower(): c for c in cols}
+    found: dict[str, int] = {}
+    for i, cell in enumerate(ws_rows[0] if ws_rows else ()):
+        c = by_header.get(str(cell).strip().lower()) if cell is not None else None
+        if c and c.key not in found:
+            found[c.key] = i
+    missing = [c.header for c in cols if c.required and c.key not in found]
+    return found, missing
+
+
+def read_workbook(data: bytes) -> Parsed:
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise WorkbookError(f"The file is over {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.")
+    if not zipfile.is_zipfile(io.BytesIO(data)):
+        raise WorkbookError("That isn't an .xlsx workbook. Save it from Excel as .xlsx.")
+    try:
+        values = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        formulas = load_workbook(io.BytesIO(data), read_only=True, data_only=False)
+    except Exception as e:  # noqa: BLE001 - any parse failure is the file's fault
+        raise WorkbookError(f"The workbook couldn't be read: {e}") from e
+
+    names = {n.strip().lower(): n for n in values.sheetnames}
+    problems: list[str] = []
+    rows: dict[str, list[Row]] = {}
+    for sheet in PLANNED_SHEETS:
+        actual = names.get(sheet.lower())
+        if actual is None:
+            problems.append(f"No “{sheet}” sheet. Start from the console's template.")
+            rows[sheet] = []
+            continue
+        cols = SHEETS[sheet]
+        grid = list(values[actual].iter_rows(values_only=True))
+        fgrid = list(formulas[actual].iter_rows(values_only=True))
+        index, missing = _header_map(grid, cols)
+        if missing:
+            problems.append(f"{sheet}: no column named {', '.join(missing)}.")
+            rows[sheet] = []
+            continue
+        # Row 2 holds notes in the console's template; a sheet without them starts on row 2.
+        start = FIRST_ROW
+        if len(grid) > 1:
+            second = grid[1]
+            is_notes = any(
+                i < len(second) and second[i] is not None and str(second[i]).strip() == c.note
+                for c in cols
+                if (i := index.get(c.key)) is not None
+            )
+            if not is_notes:
+                start = 2
+        unsaved = 0
+        out: list[Row] = []
+        for r in range(start - 1, len(grid)):
+            line = grid[r]
+            flines = fgrid[r] if r < len(fgrid) else ()
+            vals: dict[str, Any] = {}
+            cell_problems: list[str] = []
+            for c in cols:
+                i = index.get(c.key)
+                if i is None or i >= len(line):
+                    continue
+                raw = line[i]
+                f = flines[i] if i < len(flines) else None
+                if raw is None and isinstance(f, str) and f.startswith("="):
+                    unsaved += 1
+                v, problem = convert(c, raw)
+                if problem:
+                    cell_problems.append(problem)
+                if v is not None:
+                    vals[c.key] = v
+            if vals or cell_problems:
+                out.append(Row(sheet, r + 1, vals, cell_problems))
+        if unsaved:
+            problems.append(
+                f"{sheet}: {unsaved} formula cells have no saved value. Open the workbook "
+                "in Excel, let it calculate, save, and upload it again."
+            )
+        if sheet == "Paths" and len(out) > MAX_PATHS:
+            problems.append(f"Paths: {len(out)} rows; at most {MAX_PATHS} can be planned.")
+            out = out[:MAX_PATHS]
+        rows[sheet] = out
+    values.close()
+    formulas.close()
+    return Parsed(rows, problems)
+
+
+# ---- ZEN Master's current state --------------------------------------------------------
+
+
+@dataclass
+class ZenState:
+    sources: list[dict[str, Any]]
+    channel_groups: dict[str, list[dict[str, Any]]]
+    target_groups: dict[str, list[dict[str, Any]]]
+    clusters: list[dict[str, Any]]
+    broadcasters: list[dict[str, Any]]
+    tags: list[dict[str, Any]]
+    profiles: list[dict[str, Any]]
+    lookup_errors: list[str] = field(default_factory=list)
+
+
+def _rows(reply: Any) -> list[dict[str, Any]]:
+    if isinstance(reply, dict):
+        reply = next((v for v in reply.values() if isinstance(v, list)), [])
+    return [r for r in reply if isinstance(r, dict)] if isinstance(reply, list) else []
+
+
+def read_zen(client: Any) -> ZenState:
+    """Everything a plan compares against. Raises ZenAPIError for the object lists."""
+    from app.zen.forms import LOOKUP_PATHS
+
+    lookups: dict[str, list[dict[str, Any]]] = {}
+    errors = []
+    for key in ("clusters", "broadcasters", "tags", "event_profiles"):
+        try:
+            lookups[key] = _rows(client.get(LOOKUP_PATHS[key]))
+        except Exception as e:  # noqa: BLE001 - reported on the plan
+            lookups[key] = []
+            errors.append(f"Couldn't read ZEN's {key.replace('_', ' ')}: {e}")
+    return ZenState(
+        sources=client.list_sources(),
+        channel_groups=client.list_channels(),
+        target_groups=client.list_targets(),
+        clusters=lookups["clusters"],
+        broadcasters=lookups["broadcasters"],
+        tags=lookups["tags"],
+        profiles=lookups["event_profiles"],
+        lookup_errors=errors,
+    )
+
+
+# ---- planning ------------------------------------------------------------------------------
+
+
+@dataclass
+class Change:
+    field: str
+    old: str
+    new: str
+
+
+@dataclass
+class Step:
+    kind: str  # source, channel, target
+    name: str
+    action: str = CREATE
+    zen_id: int | None = None
+    changes: list[Change] = field(default_factory=list)
+    messages: list[str] = field(default_factory=list)  # errors when action is ERROR, else notes
+    body: dict[str, Any] = field(default_factory=dict)  # for apply; may hold secrets
+    shared_with: int | None = None  # an earlier row that plans the same object
+
+    def fail(self, message: str) -> None:
+        self.action = ERROR
+        self.messages.append(message)
+
+
+@dataclass
+class PathPlan:
+    path: str
+    row: int
+    cluster: str
+    steps: list[Step] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)  # about the row itself
+
+    @property
+    def action(self) -> str:
+        if self.errors:
+            return ERROR
+        actions = [s.action for s in self.steps]
+        return min(actions, key=lambda a: ACTION_ORDER[a]) if actions else ERROR
+
+
+@dataclass
+class Plan:
+    account: str
+    paths: list[PathPlan]
+    problems: list[str]  # workbook-level and Defaults rows
+    not_in_sheet: list[tuple[str, str, int]]  # (kind, name, zen id)
+
+    def counts(self) -> dict[str, dict[str, int]]:
+        out: dict[str, dict[str, int]] = {
+            k: dict.fromkeys(ACTION_ORDER, 0) for k in ("source", "channel", "target")
+        }
+        for p in self.paths:
+            for s in p.steps:
+                if s.shared_with is None:
+                    out[s.kind][s.action] += 1
+        return out
+
+    def path_counts(self) -> dict[str, int]:
+        out = dict.fromkeys(ACTION_ORDER, 0)
+        for p in self.paths:
+            out[p.action] += 1
+        return out
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems and all(p.action != ERROR for p in self.paths)
+
+
+def _by_name(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        if r.get("name") is not None:
+            out.setdefault(str(r["name"]), r)
+    return out
+
+
+def _ids_by_name(rows: list[dict[str, Any]]) -> dict[str, int]:
+    return {str(r["name"]): r["id"] for r in rows if r.get("name") and r.get("id") is not None}
+
+
+def _names_by_id(rows: list[dict[str, Any]]) -> dict[int, str]:
+    return {r["id"]: str(r.get("name")) for r in rows if r.get("id") is not None}
+
+
+def _bool(value: Any) -> bool | None:
+    if value is None:
+        return None
+    return value in (True, 1, "1", "true", "True")
+
+
+def _primary_source(channel: dict[str, Any]) -> int | None:
+    sources = [s for s in channel.get("sources") or [] if isinstance(s, dict)]
+    primary = next((s for s in sources if s.get("primary")), sources[0] if sources else None)
+    if primary and primary.get("source_id") is not None:
+        return primary["source_id"]
+    return channel.get("source_id")
+
+
+def _tag_ids(row: dict[str, Any]) -> set[int]:
+    tags = row.get("resourceTags") or row.get("resource_tags") or []
+    out = {t["id"] for t in tags if isinstance(t, dict) and t.get("id") is not None}
+    if not out and isinstance(row.get("resource_tag_ids"), list):
+        out = set(row["resource_tag_ids"])
+    return out
+
+
+class _Resolver:
+    """Names → ZEN ids for the plan, with the errors it hit."""
+
+    def __init__(self, zen: ZenState) -> None:
+        self.cluster_ids = _ids_by_name(zen.clusters)
+        self.cluster_names = _names_by_id(zen.clusters)
+        self.bx_rows = {str(b.get("name")): b for b in zen.broadcasters if b.get("name")}
+        self.bx_names = _names_by_id(zen.broadcasters)
+        self.tag_ids = _ids_by_name(zen.tags)
+        self.tag_names = _names_by_id(zen.tags)
+        self.profile_ids = _ids_by_name(zen.profiles)
+        self.profile_names = _names_by_id(zen.profiles)
+
+    def tags(self, text: str, errors: list[str]) -> list[int]:
+        out = []
+        for name in (n.strip() for n in str(text).split(",")):
+            if not name:
+                continue
+            if name in self.tag_ids:
+                out.append(self.tag_ids[name])
+            else:
+                errors.append(f"Access tag “{name}” isn't in ZEN")
+        return sorted(set(out))
+
+    def broadcaster(self, value: str, cluster_id: int | None, errors: list[str]) -> int | None:
+        if value in SOURCE_BROADCASTER_CHOICES:
+            return SOURCE_BROADCASTER_CHOICES[value]
+        b = self.bx_rows.get(value)
+        if b is None:
+            errors.append(f"Broadcaster “{value}” isn't in ZEN")
+            return None
+        if cluster_id is not None and b.get("broadcaster_cluster_id") not in (None, cluster_id):
+            errors.append(f"Broadcaster “{value}” isn't in this path's cluster")
+        return b.get("id")
+
+    def tag_label(self, ids: set[int] | list[int]) -> str:
+        return ", ".join(sorted(self.tag_names.get(i, f"#{i}") for i in ids)) or "—"
+
+
+def _plan_defaults(parsed: Parsed, res: _Resolver, problems: list[str]) -> dict[str, dict]:
+    """Each cluster's resolved defaults, by cluster name."""
+    out: dict[str, dict] = {}
+    for row in parsed.rows["Defaults"]:
+        v = row.values
+        errs = list(row.problems)
+        name = v.get("cluster")
+        if not name:
+            if v:
+                problems.append(f"{row.where()}: no cluster named.")
+            continue
+        if name in out:
+            problems.append(f"{row.where()}: cluster “{name}” already has a Defaults row.")
+            continue
+        for c in SHEETS["Defaults"]:
+            if c.required and v.get(c.key) is None:
+                errs.append(f"{c.header} is required")
+        d = dict(v)
+        d["cluster_id"] = res.cluster_ids.get(name)
+        if d["cluster_id"] is None:
+            errs.append(
+                f"cluster “{name}” isn't in ZEN (creating clusters comes in a later release)"
+            )
+        if v.get("tags"):
+            d["tag_ids"] = res.tags(v["tags"], errs)
+        if v.get("alerting_profile"):
+            d["profile_id"] = res.profile_ids.get(v["alerting_profile"])
+            if d["profile_id"] is None:
+                errs.append(f"alerting profile “{v['alerting_profile']}” isn't in ZEN")
+        for key, allowed in (
+            ("source_mode", SOURCE_MODES),
+            ("target_mode", TARGET_MODES),
+            ("channel_broadcaster", CHANNEL_BROADCASTER_CHOICES),
+        ):
+            if v.get(key) is not None and v[key] not in allowed:
+                errs.append(f"{key.replace('_', ' ')} “{v[key]}” isn't one of the choices")
+        if v.get("target_encryption") not in (None, "none", "aes128", "aes192", "aes256"):
+            errs.append(f"target encryption “{v['target_encryption']}” isn't one of the choices")
+        if errs:
+            problems.append(f"{row.where()} ({name}): " + "; ".join(errs) + ".")
+            d["broken"] = True
+        out[name] = d
+    return out
+
+
+def _cmp(step: Step, label: str, old: Any, new: Any, show=lambda v: v) -> None:
+    """Record a change when the workbook gives a value that differs from ZEN's."""
+    if new is None:
+        return
+    if old != new:
+        step.changes.append(
+            Change(label, "—" if old in (None, "") else str(show(old)), str(show(new)))
+        )
+
+
+def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str]) -> Step:
+    step = Step("source", eff["source"])
+    listener = SOURCE_MODES.get(eff.get("source_mode")) == "push"
+    bx = eff.get("source_broadcaster")
+    bx_id = res.broadcaster(bx, eff.get("cluster_id"), errs) if bx else None
+    if listener and bx_id is not None and bx_id < 0:
+        errs.append("a Listener source needs a broadcaster's name, not a preference")
+    if listener and bx is None:
+        errs.append("a Listener source needs a broadcaster")
+    if not listener and bx is None:
+        bx_id = -1  # Prefer primary
+    if not listener and not eff.get("source_host"):
+        errs.append("a Caller source needs Source remote host")
+    mbps = eff.get("source_max_bitrate")
+    body: dict[str, Any] = {
+        "name": eff["source"],
+        "protocol": "srt",
+        "srt_mode": "push" if listener else "pull",
+        "broadcaster_cluster_id": eff.get("cluster_id"),
+        "target_broadcaster_id": bx_id,
+        "latency": eff.get("source_latency"),
+        "max_bitrate": int(round(mbps * 1_000_000)) if mbps is not None else None,
+        "resource_tag_ids": eff.get("tag_ids"),
+    }
+    if listener:
+        body["listening_port"] = eff.get("source_port")
+    else:
+        body["remote_host"] = eff.get("source_host")
+        body["remote_port"] = eff.get("source_port")
+    for key, value in (
+        ("password", eff.get("source_passphrase")),
+        ("alerting_profile_id", eff.get("profile_id")),
+        ("is_enabled", eff.get("enabled")),
+    ):
+        if value is not None:
+            body[key] = value
+    step.body = body
+    if current is None:
+        return step
+
+    step.zen_id = current.get("id")
+    step.action = UPDATE
+    kind = str(current.get("type") or current.get("protocol") or "")
+    if kind != "srt":
+        step.fail(f"a source with this name exists in ZEN as a {kind or 'non-SRT'} source")
+        return step
+    cl = res.cluster_names
+    _cmp(
+        step,
+        "Cluster",
+        current.get("broadcaster_cluster_id"),
+        body["broadcaster_cluster_id"],
+        lambda i: cl.get(i, f"#{i}"),
+    )
+    if current.get("srt_mode") != body["srt_mode"]:
+        _cmp(
+            step,
+            "SRT mode",
+            current.get("srt_mode"),
+            body["srt_mode"],
+            lambda m: "Listener" if m == "push" else "Caller",
+        )
+        step.messages.append("ZEN may refuse an SRT mode change; copying the source may be needed")
+    bxn = res.bx_names
+    _cmp(
+        step,
+        "Broadcaster",
+        current.get("target_broadcaster_id"),
+        bx_id,
+        lambda i: (
+            next((k for k, v in SOURCE_BROADCASTER_CHOICES.items() if v == i), None)
+            or bxn.get(i, f"#{i}")
+        ),
+    )
+    _cmp(step, "Latency (ms)", current.get("latency"), body["latency"])
+    _cmp(
+        step,
+        "Max bitrate (Mb/s)",
+        current.get("max_bitrate"),
+        body["max_bitrate"],
+        lambda b: f"{b / 1e6:g}",
+    )
+    if listener:
+        _cmp(step, "Listening port", current.get("listening_port"), body["listening_port"])
+    else:
+        _cmp(step, "Remote host", current.get("remote_host"), body["remote_host"])
+        _cmp(step, "Remote port", current.get("remote_port"), body["remote_port"])
+    if body["resource_tag_ids"] is not None and set(body["resource_tag_ids"]) != _tag_ids(current):
+        step.changes.append(
+            Change(
+                "Access tags",
+                res.tag_label(_tag_ids(current)),
+                res.tag_label(body["resource_tag_ids"]),
+            )
+        )
+    _plan_common(step, current, body, res)
+    if not step.changes and step.action == UPDATE:
+        step.action = UNCHANGED
+    return step
+
+
+def _plan_common(step: Step, current: dict, body: dict, res: _Resolver) -> None:
+    if "password" in body and body["password"] != current.get("password"):
+        step.changes.append(Change("Passphrase", "•••", "new value"))
+    pn = res.profile_names
+    _cmp(
+        step,
+        "Alerting profile",
+        current.get("alerting_profile_id"),
+        body.get("alerting_profile_id"),
+        lambda i: pn.get(i, f"#{i}"),
+    )
+    if body.get("is_enabled") is not None:
+        _cmp(
+            step,
+            "Enabled",
+            _bool(current.get("is_enabled")),
+            body["is_enabled"],
+            lambda b: "Yes" if b else "No",
+        )
+
+
+def _plan_channel(eff: dict, current: dict | None, source_step: Step, res: _Resolver) -> Step:
+    step = Step("channel", eff["channel"])
+    ch_bx = CHANNEL_BROADCASTER_CHOICES.get(eff.get("channel_broadcaster") or "Any", 0)
+    body: dict[str, Any] = {
+        "name": eff["channel"],
+        "broadcaster_cluster_id": eff.get("cluster_id"),
+        "target_broadcaster_id": ch_bx,
+        "resource_tag_ids": eff.get("tag_ids"),
+        "sources": [{"source_id": source_step.zen_id, "primary": True}],
+    }
+    for key, value in (
+        ("alerting_profile_id", eff.get("profile_id")),
+        ("is_enabled", eff.get("enabled")),
+    ):
+        if value is not None:
+            body[key] = value
+    step.body = body
+    if current is None:
+        return step
+    step.zen_id = current.get("id")
+    step.action = UPDATE
+    cl = res.cluster_names
+    _cmp(
+        step,
+        "Cluster",
+        current.get("broadcaster_cluster_id"),
+        body["broadcaster_cluster_id"],
+        lambda i: cl.get(i, f"#{i}"),
+    )
+    old_src = _primary_source(current)
+    if source_step.zen_id is None:
+        step.changes.append(
+            Change("Source", f"#{old_src}" if old_src else "—", f"{source_step.name} (new)")
+        )
+    elif old_src != source_step.zen_id:
+        step.changes.append(Change("Source", f"#{old_src}" if old_src else "—", source_step.name))
+    if current.get("target_broadcaster_id") is not None or eff.get("channel_broadcaster"):
+        _cmp(
+            step,
+            "Broadcasters",
+            current.get("target_broadcaster_id"),
+            ch_bx,
+            lambda i: next((k for k, v in CHANNEL_BROADCASTER_CHOICES.items() if v == i), f"#{i}"),
+        )
+    if body["resource_tag_ids"] is not None and set(body["resource_tag_ids"]) != _tag_ids(current):
+        step.changes.append(
+            Change(
+                "Access tags",
+                res.tag_label(_tag_ids(current)),
+                res.tag_label(body["resource_tag_ids"]),
+            )
+        )
+    _plan_common(step, current, body, res)
+    if not step.changes:
+        step.action = UNCHANGED
+    return step
+
+
+def _plan_target(
+    eff: dict,
+    current: dict | None,
+    channel_step: Step,
+    channels_by_id: dict[int, dict],
+    res: _Resolver,
+    errs: list[str],
+) -> Step:
+    step = Step("target", eff["target"])
+    pull = TARGET_MODES.get(eff.get("target_mode"), True)
+    if not pull and not eff.get("target_host"):
+        errs.append("a Caller target needs Target host")
+    body: dict[str, Any] = {
+        "name": eff["target"],
+        "pull_mode": pull,
+        "port": eff.get("target_port"),
+        "latency": eff.get("target_latency"),
+        "encryption": eff.get("target_encryption") or "none",
+        "resource_tag_ids": eff.get("tag_ids"),
+        "passthrough_channel_id": channel_step.zen_id,
+    }
+    if not pull:
+        body["host"] = eff.get("target_host")
+        if eff.get("target_stream_id"):
+            body["srt_stream_id"] = eff["target_stream_id"]
+    for key, value in (
+        ("password", eff.get("target_passphrase")),
+        ("alerting_profile_id", eff.get("profile_id")),
+        ("is_enabled", eff.get("enabled")),
+        ("reassignment_protection", eff.get("reassignment_protection")),
+        ("termination_protection", eff.get("termination_protection")),
+    ):
+        if value is not None:
+            body[key] = value
+    if body["encryption"] != "none" and not eff.get("target_passphrase") and current is None:
+        errs.append("encryption needs a Target passphrase")
+    step.body = body
+    if current is None:
+        return step
+    step.zen_id = current.get("id")
+    step.action = UPDATE
+    _cmp(
+        step,
+        "SRT mode",
+        _bool(current.get("pull_mode")),
+        pull,
+        lambda p: "Listener" if p else "Caller",
+    )
+    _cmp(step, "Port", current.get("port"), body["port"])
+    if not pull:
+        _cmp(step, "Host", current.get("host"), body["host"])
+        _cmp(step, "Stream ID", current.get("srt_stream_id"), body.get("srt_stream_id"))
+    _cmp(step, "Latency (ms)", current.get("latency"), body["latency"])
+    _cmp(step, "Encryption", current.get("encryption") or "none", body["encryption"])
+    old_ch = current.get("passthrough_channel_id")
+    ch_name = channels_by_id.get(old_ch, {}).get("name") if old_ch else None
+    if channel_step.zen_id is None or old_ch != channel_step.zen_id:
+        new = channel_step.name + (" (new)" if channel_step.zen_id is None else "")
+        step.changes.append(Change("Channel", ch_name or (f"#{old_ch}" if old_ch else "none"), new))
+        if (
+            old_ch
+            and _bool(current.get("reassignment_protection"))
+            and body.get("reassignment_protection") is not False
+        ):
+            step.fail("reassignment protection is on, so it can't move to another channel")
+    if body["resource_tag_ids"] is not None and set(body["resource_tag_ids"]) != _tag_ids(current):
+        step.changes.append(
+            Change(
+                "Access tags",
+                res.tag_label(_tag_ids(current)),
+                res.tag_label(body["resource_tag_ids"]),
+            )
+        )
+    for key, label in (
+        ("reassignment_protection", "Reassignment protection"),
+        ("termination_protection", "Termination protection"),
+    ):
+        if key in body:
+            _cmp(
+                step,
+                label,
+                _bool(current.get(key)) or False,
+                body[key],
+                lambda b: "Yes" if b else "No",
+            )
+    _plan_common(step, current, body, res)
+    if not step.changes and step.action == UPDATE:
+        step.action = UNCHANGED
+    return step
+
+
+# Values a source or channel row must agree on when several paths share it.
+_SHARED_KEYS = {
+    "source": [
+        "cluster",
+        "source_mode",
+        "source_port",
+        "source_host",
+        "source_broadcaster",
+        "source_latency",
+        "source_max_bitrate",
+        "source_passphrase",
+    ],
+    "channel": ["cluster", "source", "channel_broadcaster"],
+}
+
+
+def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
+    problems = list(parsed.problems) + list(zen.lookup_errors)
+    res = _Resolver(zen)
+    defaults = _plan_defaults(parsed, res, problems)
+
+    sources = _by_name(zen.sources)
+    channels = _by_name(zen.channel_groups.get("delivery", []))
+    channels_by_id = {c["id"]: c for c in zen.channel_groups.get("delivery", []) if c.get("id")}
+    targets = _by_name(zen.target_groups.get("srt", []))
+    other_channels = {
+        str(c.get("name")): k
+        for k, rows in zen.channel_groups.items()
+        if k != "delivery"
+        for c in rows
+    }
+    other_targets = {
+        str(t.get("name")): k for k, rows in zen.target_groups.items() if k != "srt" for t in rows
+    }
+
+    seen_path: dict[str, int] = {}
+    seen: dict[str, dict[str, tuple[int, dict, Step]]] = {"source": {}, "channel": {}}
+    seen_target: dict[str, int] = {}
+    listen_ports: dict[tuple[str, str, int], list[str]] = defaultdict(list)
+    paths: list[PathPlan] = []
+
+    for row in parsed.rows["Paths"]:
+        v = row.values
+        plan = PathPlan(
+            str(v.get("path") or f"row {row.number}"), row.number, str(v.get("cluster") or "—")
+        )
+        paths.append(plan)
+        errs = plan.errors
+        errs.extend(row.problems)
+        for c in SHEETS["Paths"]:
+            if c.required and v.get(c.key) is None:
+                errs.append(f"{c.header} is required")
+        if v.get("path"):
+            if v["path"] in seen_path:
+                errs.append(f"Path ID repeats row {seen_path[v['path']]}")
+            seen_path.setdefault(v["path"], row.number)
+        d = defaults.get(v.get("cluster"))
+        if v.get("cluster") and d is None:
+            errs.append(f"cluster “{v['cluster']}” has no Defaults row")
+        elif d and d.get("broken"):
+            errs.append(f"cluster “{v['cluster']}”'s Defaults row has errors (see above)")
+        if any(v.get(k) is None for k in ("source", "channel", "target")) or d is None:
+            continue
+
+        eff = dict(v)
+        for key in DEFAULTED:
+            if eff.get(key) is None:
+                eff[key] = d.get(key)
+        for key in (
+            "cluster_id",
+            "tag_ids",
+            "profile_id",
+            "channel_broadcaster",
+            "reassignment_protection",
+            "termination_protection",
+            "enabled",
+        ):
+            eff[key] = d.get(key)
+        for key, allowed in (("source_mode", SOURCE_MODES), ("target_mode", TARGET_MODES)):
+            if eff.get(key) not in allowed:
+                errs.append(f"{key.replace('_', ' ')} “{eff.get(key)}” isn't one of the choices")
+        if eff.get("target_encryption") not in (None, "none", "aes128", "aes192", "aes256"):
+            errs.append(f"target encryption “{eff['target_encryption']}” isn't one of the choices")
+        if errs:
+            continue
+
+        # Source and channel: several rows may share one, if they agree.
+        step_errs: list[str] = []
+        shared: dict[str, Step] = {}
+        for kind in ("source", "channel"):
+            name = eff[kind]
+            prior = seen[kind].get(name)
+            if prior:
+                first_row, first_eff, first_step = prior
+                diff = [k for k in _SHARED_KEYS[kind] if first_eff.get(k) != eff.get(k)]
+                if diff:
+                    errs.append(
+                        f"{kind} “{name}” also on row {first_row} with different "
+                        + ", ".join(k.replace("_", " ") for k in diff)
+                    )
+                else:
+                    shared[kind] = first_step
+        if errs:
+            continue
+        if "source" in shared:
+            src = Step(
+                "source",
+                eff["source"],
+                shared["source"].action,
+                shared["source"].zen_id,
+                shared_with=seen["source"][eff["source"]][0],
+            )
+            src_real = shared["source"]
+        else:
+            src = src_real = _plan_source(eff, sources.get(eff["source"]), res, step_errs)
+            seen["source"][eff["source"]] = (row.number, eff, src)
+        if "channel" in shared:
+            ch = Step(
+                "channel",
+                eff["channel"],
+                shared["channel"].action,
+                shared["channel"].zen_id,
+                shared_with=seen["channel"][eff["channel"]][0],
+            )
+            ch_real = shared["channel"]
+        else:
+            if eff["channel"] in other_channels:
+                ch = ch_real = Step("channel", eff["channel"])
+                ch.fail(
+                    f"a channel with this name exists as a {other_channels[eff['channel']]} channel"
+                )
+            else:
+                ch = ch_real = _plan_channel(eff, channels.get(eff["channel"]), src_real, res)
+            seen["channel"][eff["channel"]] = (row.number, eff, ch)
+        if eff["target"] in seen_target:
+            tg = Step("target", eff["target"])
+            tg.fail(f"target name repeats row {seen_target[eff['target']]}")
+        elif eff["target"] in other_targets:
+            tg = Step("target", eff["target"])
+            tg.fail(f"a target with this name exists as a {other_targets[eff['target']]} target")
+        else:
+            tg = _plan_target(
+                eff, targets.get(eff["target"]), ch_real, channels_by_id, res, step_errs
+            )
+        seen_target.setdefault(eff["target"], row.number)
+        if "source" not in shared and SOURCE_MODES[eff["source_mode"]] == "push":
+            listen_ports[(eff["cluster"], "source", eff["source_port"])].append(eff["source"])
+        if TARGET_MODES[eff["target_mode"]]:
+            listen_ports[(eff["cluster"], "target", eff["target_port"])].append(eff["target"])
+        plan.steps = [src, ch, tg]
+        errs.extend(step_errs)
+
+    _check_ports(paths, listen_ports, zen, res)
+    named = {
+        "source": set(seen["source"]),
+        "channel": set(seen["channel"]),
+        "target": set(seen_target),
+    }
+    not_in_sheet = sorted(
+        [
+            ("source", str(s.get("name")), s.get("id"))
+            for s in zen.sources
+            if str(s.get("type")) == "srt" and str(s.get("name")) not in named["source"]
+        ]
+        + [
+            ("channel", str(c.get("name")), c.get("id"))
+            for c in zen.channel_groups.get("delivery", [])
+            if str(c.get("name")) not in named["channel"]
+        ]
+        + [
+            ("target", str(t.get("name")), t.get("id"))
+            for t in zen.target_groups.get("srt", [])
+            if str(t.get("name")) not in named["target"]
+        ],
+        key=lambda x: (x[0], x[1].lower()),
+    )
+    paths.sort(key=lambda p: (ACTION_ORDER[p.action], p.row))
+    return Plan(account, paths, problems, not_in_sheet)
+
+
+def _check_ports(
+    paths: list[PathPlan],
+    ports: dict[tuple[str, str, int], list[str]],
+    zen: ZenState,
+    res: _Resolver,
+) -> None:
+    """Two listeners on one port in one cluster can't both work."""
+    in_sheet = {(s.kind, s.name) for p in paths for s in p.steps}
+    taken: dict[tuple[str, str, int], list[str]] = defaultdict(list)
+    for s in zen.sources:
+        if s.get("srt_mode") == "push" and ("source", str(s.get("name"))) not in in_sheet:
+            cl = res.cluster_names.get(s.get("broadcaster_cluster_id"))
+            if cl and s.get("listening_port"):
+                taken[(cl, "source", s["listening_port"])].append(str(s.get("name")))
+    ch_cluster = {
+        c.get("id"): res.cluster_names.get(c.get("broadcaster_cluster_id"))
+        for c in zen.channel_groups.get("delivery", [])
+    }
+    for t in zen.target_groups.get("srt", []):
+        if _bool(t.get("pull_mode")) and ("target", str(t.get("name"))) not in in_sheet:
+            cl = ch_cluster.get(t.get("passthrough_channel_id"))
+            if cl and t.get("port"):
+                taken[(cl, "target", t["port"])].append(str(t.get("name")))
+    steps = {(s.kind, s.name): s for p in paths for s in p.steps if s.shared_with is None}
+    for key, names in ports.items():
+        cluster, kind, port = key
+        if len(names) > 1 or taken.get(key):
+            for n in names:
+                others = [o for o in names + taken.get(key, []) if o != n]
+                if (kind, n) in steps and others:
+                    steps[(kind, n)].fail(
+                        f"{kind} listening port {port} on {cluster} is also used by "
+                        + ", ".join(sorted(set(others)))
+                    )

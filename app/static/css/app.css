@@ -2667,3 +2667,187 @@ textarea.mf__input {
 .workbook__col--req { background: #8b1ecf; color: #fff; }
 .workbook__col--opt { background: rgba(255, 255, 255, .08); }
 .workbook__col--zen { background: #5a5a66; color: #fff; }
+
+/* Workbook upload and plan */
+
+.workbook__upload {
+    margin-bottom: 24px;
+}
+
+.workbook__upload h2 {
+    margin: 0 0 6px;
+    font-size: 16px;
+}
+
+.workbook__form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    align-items: flex-end;
+}
+
+.workbook__form .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+}
+
+.field__label {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.plan__summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 24px;
+    align-items: flex-start;
+    margin-bottom: 24px;
+}
+
+.plan__totals {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.plan__total {
+    padding: 10px 14px;
+    border: 1px solid var(--border, rgba(255, 255, 255, .1));
+    border-radius: 8px;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.plan__num {
+    display: block;
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+}
+
+.plan__total--create .plan__num { color: #5fd38d; }
+.plan__total--update .plan__num { color: #f0d488; }
+.plan__total--error .plan__num { color: var(--st-bad); }
+
+.plan__counts {
+    width: auto;
+    font-size: 13px;
+}
+
+.plan__counts td {
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+.plan__problems {
+    border: 1px solid rgba(230, 80, 80, .45);
+    background: rgba(230, 80, 80, .08);
+    border-radius: 8px;
+    padding: 12px 16px;
+    margin-bottom: 24px;
+}
+
+.plan__problems h2 {
+    margin: 0 0 6px;
+    font-size: 15px;
+}
+
+.plan__problems ul {
+    margin: 0;
+    padding-left: 18px;
+}
+
+.plan__filters {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+.plan__filters input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.plan__filters label {
+    padding: 4px 10px;
+    border: 1px solid var(--border, rgba(255, 255, 255, .15));
+    border-radius: 999px;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.plan__filters input:checked + label {
+    background: #8b1ecf;
+    border-color: #8b1ecf;
+    color: #fff;
+}
+
+.plan__filters input:focus-visible + label {
+    outline: 2px solid #ec1e79;
+}
+
+.plan:has(#pf-error:checked) .plan__row:not([data-action="error"]),
+.plan:has(#pf-create:checked) .plan__row:not([data-action="create"]),
+.plan:has(#pf-update:checked) .plan__row:not([data-action="update"]),
+.plan:has(#pf-unchanged:checked) .plan__row:not([data-action="unchanged"]) {
+    display: none;
+}
+
+.plan__table td {
+    vertical-align: top;
+    font-size: 13px;
+}
+
+.plan__badge {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .03em;
+    margin-right: 4px;
+}
+
+.plan__badge--create { background: rgba(95, 211, 141, .18); color: #5fd38d; }
+.plan__badge--update { background: rgba(240, 212, 136, .18); color: #f0d488; }
+.plan__badge--unchanged { background: rgba(255, 255, 255, .08); color: var(--text-dim); }
+.plan__badge--error { background: rgba(230, 80, 80, .2); color: var(--st-bad); }
+
+.plan__name {
+    font-weight: 600;
+    word-break: break-all;
+}
+
+.plan__changes {
+    margin: 4px 0 0;
+    padding-left: 16px;
+    color: var(--text-secondary);
+}
+
+.plan__field {
+    color: var(--text-dim);
+}
+
+.plan__error {
+    color: var(--st-bad);
+    margin-top: 4px;
+}
+
+.plan__note {
+    color: var(--text-dim);
+    font-size: 12px;
+    margin-top: 4px;
+}
+
+.plan__missing {
+    margin-top: 24px;
+}
+
+.plan__missing summary {
+    cursor: pointer;
+}

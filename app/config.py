@@ -45,6 +45,8 @@ class Config:
         # Minimum seconds between syncs of one account triggered by page polls.
         self.ZEN_SYNC_INTERVAL = int(os.getenv("ZEN_SYNC_INTERVAL", "30"))
         self.ZEN_TIMEOUT = float(os.getenv("ZEN_TIMEOUT", "15"))
+        # Largest request body (workbook uploads are capped at 10 MB).
+        self.MAX_CONTENT_LENGTH = 12 * 1024 * 1024
 
         # Shared with Caddy, which sends it in X-Authentik-Gate on requests Authentik
         # let through; only then is X-Authentik-Email trusted (empty = no single sign-on).

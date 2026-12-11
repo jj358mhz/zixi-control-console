@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Workbook plan{% endblock %}
+{% set words = {'create': 'Create', 'update': 'Update', 'unchanged': 'Unchanged', 'error': 'Can’t do'} %}
+
+{% macro step_cell(s) -%}
+<td class="plan__step plan__step--{{ s.action }}">
+    <span class="plan__badge plan__badge--{{ s.action }}">{{ words[s.action] }}</span>
+    <span class="plan__name">{{ s.name }}</span>{% if s.zen_id %} <span class="muted">#{{ s.zen_id }}</span>{% endif %}
+    {% if s.shared_with %}<div class="plan__note">same as row {{ s.shared_with }}</div>{% endif %}
+    {% if s.changes %}
+    <ul class="plan__changes">
+        {% for c in s.changes %}<li><span class="plan__field">{{ c.field }}</span> {{ c.old }} → <strong>{{ c.new }}</strong></li>{% endfor %}
+    </ul>
+    {% endif %}
+    {% for m in s.messages %}<div class="{{ 'plan__error' if s.action == 'error' else 'plan__note' }}">{{ m }}</div>{% endfor %}
+</td>
+{%- endmacro %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Workbook plan</h1>
+    <a href="{{ url_for('admin.workbook_page') }}" class="button">Plan another</a>
+</div>
+
+<p class="workbook__lead">
+    <strong>{{ filename }}</strong> against <strong>{{ account.label }}</strong>, read from ZEN Master just now.
+    This is a plan only: <strong>nothing was sent to ZEN Master.</strong>
+</p>
+
+<div class="plan__summary">
+    <div class="plan__totals">
+        <div class="plan__total"><span class="plan__num">{{ plan.paths|length }}</span> paths</div>
+        {% for a in ['create', 'update', 'unchanged', 'error'] %}
+        <div class="plan__total plan__total--{{ a }}"><span class="plan__num">{{ path_counts[a] }}</span> {{ words[a]|lower }}</div>
+        {% endfor %}
+    </div>
+    <table class="data-table plan__counts">
+        <thead><tr><th></th>{% for a in ['create', 'update', 'unchanged', 'error'] %}<th>{{ words[a] }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for kind in ['source', 'channel', 'target'] %}
+        <tr><th>{{ kind|capitalize }}s</th>{% for a in ['create', 'update', 'unchanged', 'error'] %}<td>{{ counts[kind][a] or '·' }}</td>{% endfor %}</tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% if plan.problems %}
+<section class="plan__problems">
+    <h2>Fix these first</h2>
+    <ul>{% for p in plan.problems %}<li>{{ p }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if plan.paths %}
+<div class="plan">
+    <div class="plan__filters" role="group" aria-label="Show">
+        <input type="radio" name="plan-filter" id="pf-all" checked><label for="pf-all">All</label>
+        {% for a in ['error', 'create', 'update', 'unchanged'] %}
+        <input type="radio" name="plan-filter" id="pf-{{ a }}"><label for="pf-{{ a }}">{{ words[a] }} ({{ path_counts[a] }})</label>
+        {% endfor %}
+    </div>
+    <table class="data-table plan__table">
+        <thead><tr><th>Path</th><th>Source</th><th>Channel</th><th>Target</th></tr></thead>
+        <tbody>
+        {% for p in plan.paths %}
+        <tr class="plan__row" data-action="{{ p.action }}">
+            <td class="plan__path">
+                <strong>{{ p.path }}</strong>
+                <div class="muted">row {{ p.row }} · {{ p.cluster }}</div>
+                {% for e in p.errors %}<div class="plan__error">{{ e }}</div>{% endfor %}
+            </td>
+            {% if p.steps %}{% for s in p.steps %}{{ step_cell(s) }}{% endfor %}
+            {% else %}<td colspan="3" class="muted">Not planned until the row's errors are fixed.</td>{% endif %}
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<p class="muted">The Paths sheet has no rows.</p>
+{% endif %}
+
+{% if plan.not_in_sheet %}
+<details class="plan__missing">
+    <summary><strong>In ZEN Master but not in the workbook</strong> <span class="muted">· {{ plan.not_in_sheet|length }} SRT sources, pass-through channels and SRT targets. The plan leaves them alone.</span></summary>
+    <ul>{% for kind, name, id in plan.not_in_sheet %}<li>{{ kind|capitalize }} <strong>{{ name }}</strong> <span class="muted">#{{ id }}</span></li>{% endfor %}</ul>
+</details>
+{% endif %}
+{% endblock %}
