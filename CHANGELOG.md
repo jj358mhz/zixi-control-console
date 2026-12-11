@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.25] - 2026-12-11
+
+### ✨ Added
+- **Per-path access tags.** The workbook's Paths sheet has an optional
+  **Access tags** column (after *Target encryption*, so the columns before
+  it keep their letters). Its comma-separated tag names **replace** the
+  cluster's tags for that path's source, channel and target; blank keeps
+  the cluster's.
+  - **Plan:** reports unknown tag names on the row, shows a tag change as
+    an update, and requires paths that share a source or channel to agree
+    on tags.
+  - **Export:** writes a path's tags to this column when they differ from
+    its cluster's, instead of to Notes.
+
 ## [0.0.24] - 2026-12-10
 
 ### ✨ Added
@@ -411,7 +425,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deploy to the Utility Pi** on push to `main` and on version tags.
 
 
-[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.24...HEAD
+[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.25...HEAD
+[0.0.25]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.24...v0.0.25
 [0.0.24]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.23...v0.0.24
 [0.0.23]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.22...v0.0.23
 [0.0.22]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.21...v0.0.22

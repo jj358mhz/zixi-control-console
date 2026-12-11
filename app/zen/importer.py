@@ -752,8 +752,9 @@ _SHARED_KEYS = {
         "source_latency",
         "source_max_bitrate",
         "source_passphrase",
+        "tags",
     ],
-    "channel": ["cluster", "source", "channel_broadcaster"],
+    "channel": ["cluster", "source", "channel_broadcaster", "tags"],
 }
 
 
@@ -809,9 +810,14 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
         for key in DEFAULTED:
             if eff.get(key) is None:
                 eff[key] = d.get(key)
+        if v.get("tags"):
+            eff["tag_ids"] = res.tags(v["tags"], errs)
+            if not eff["tag_ids"] and not errs:
+                errs.append("Access tags has no tag names")
+        else:
+            eff["tag_ids"] = d.get("tag_ids")
         for key in (
             "cluster_id",
-            "tag_ids",
             "profile_id",
             "channel_broadcaster",
             "reassignment_protection",
