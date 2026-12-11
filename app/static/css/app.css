@@ -2599,3 +2599,71 @@ textarea.mf__input {
 .key-expiry--soon { color: #f0d488; }
 .key-expiry--expired { color: var(--st-bad); font-weight: 600; }
 
+
+/* ==========================================================================
+   42. Workbook (template, example, export)
+   ========================================================================== */
+
+.page-header__actions {
+    display: flex;
+    gap: 8px;
+}
+
+.workbook__lead {
+    max-width: 760px;
+    color: var(--text-secondary);
+    margin: -16px 0 24px;
+}
+
+.workbook__cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 16px;
+    margin-bottom: 32px;
+}
+
+.workbook__card h2 {
+    margin: 0 0 6px;
+    font-size: 16px;
+}
+
+.workbook__card p {
+    margin: 0 0 14px;
+    font-size: 13px;
+}
+
+.workbook__card form.inline {
+    display: inline-block;
+    margin: 0 6px 6px 0;
+}
+
+.workbook__h {
+    font-size: 18px;
+    margin: 0 0 4px;
+}
+
+.workbook__sheet {
+    margin: 12px 0;
+}
+
+.workbook__sheet summary {
+    cursor: pointer;
+    padding: 6px 0;
+}
+
+.workbook__cols td {
+    font-size: 13px;
+    vertical-align: top;
+}
+
+.workbook__col {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 4px;
+    font-weight: 600;
+    font-size: 12px;
+}
+
+.workbook__col--req { background: #8b1ecf; color: #fff; }
+.workbook__col--opt { background: rgba(255, 255, 255, .08); }
+.workbook__col--zen { background: #5a5a66; color: #fff; }
