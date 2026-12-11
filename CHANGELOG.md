@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.27] - 2026-12-11
+
+### ✨ Added
+- **Workbook: PID mapping profile and SCTE-35 PID for targets.**
+  - **Target PID mapping profile:** a ZEN PID mapping profile, by name.
+    Set it per cluster on **Defaults**, or override it per path on
+    **Paths**. The plan resolves the name to its id and rejects names that
+    aren't in ZEN.
+  - **Target SCTE-35 PID:** the PID that carries SCTE-35 cues, per path,
+    16–8190.
+  - Both columns sit just before **Notes**, so columns A–T keep their
+    letters. Headers are matched by name, so older workbooks still read.
+  - **Export** writes both. **Plan** shows changes to them on existing
+    targets, and blank cells leave them alone.
+  - The console's target and source edit forms now offer PID mapping
+    profiles as a dropdown.
+
 ## [0.0.26] - 2026-12-11
 
 ### 🐛 Fixed

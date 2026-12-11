@@ -133,6 +133,12 @@ SHEETS: dict[str, list[Column]] = {
             "alerting_profile", "Alerting profile", "Profile name. Blank: ZEN's default.", width=20
         ),
         Column(
+            "target_pid_mapping",
+            "Target PID mapping profile",
+            "PID mapping profile name for the cluster's targets. Blank: none.",
+            width=24,
+        ),
+        Column(
             "reassignment_protection",
             "Reassignment protection",
             "Yes: the target can't be moved to another channel.",
@@ -247,6 +253,19 @@ SHEETS: dict[str, list[Column]] = {
             "source, channel and target. Blank: the cluster's tags.",
             width=22,
         ),
+        Column(
+            "target_pid_mapping",
+            "Target PID mapping profile",
+            "PID mapping profile name. Blank: the cluster's default.",
+            width=24,
+        ),
+        Column(
+            "target_scte35_pid",
+            "Target SCTE-35 PID",
+            "PID that carries SCTE-35 cues, 16–8190. Blank: not set.",
+            kind="int",
+            width=12,
+        ),
         Column("notes", "Notes", "Free text; the console ignores it.", width=30),
         Column(
             "source_id", "ZEN source ID", "Filled by export. Don't edit.", kind="zen_id", width=12
@@ -294,6 +313,7 @@ DEFAULTED = [
     "target_latency",
     "target_encryption",
     "tags",
+    "target_pid_mapping",
 ]
 
 # ---- styling ---------------------------------------------------------------------
@@ -557,6 +577,7 @@ EXAMPLE: dict[str, list[dict[str, Any]]] = {
             "channel": "EAST-SRC-004",
             "target": "EAST-OUT-004",
             "target_port": 40020,
+            "target_scte35_pid": 500,
             "notes": "Pulled from the venue's encoder",
         },
         {
@@ -634,7 +655,7 @@ def export_rows(
 
     `channel_groups` and `targets` are keyed by ZEN's list keys (`delivery`
     holds pass-through channels; `srt` SRT targets). `lookups` holds the
-    /clusters, /broadcasters and /events/profiles replies as rows.
+    /clusters, /broadcasters, /events/profiles and /pid_mapping replies as rows.
     """
     channels = channel_groups.get("delivery", [])
     clusters = lookups.get("clusters", [])
@@ -642,6 +663,7 @@ def export_rows(
     cluster_names = _names(clusters)
     bx_names = _names(broadcasters)
     profile_names = _names(lookups.get("event_profiles", []))
+    pid_names = _names(lookups.get("pid_mapping_profiles", []))
     by_source = {s["id"]: s for s in sources if s.get("id") is not None}
     by_channel = {c["id"]: c for c in channels if c.get("id") is not None}
 
@@ -717,6 +739,13 @@ def export_rows(
                     "target_latency": t.get("latency"),
                     "target_encryption": t.get("encryption") or "none",
                     "tags": _tag_names(src),
+                    "target_pid_mapping": pid_names.get(
+                        t.get("pid_mapping_profile_id"),
+                        f"#{t['pid_mapping_profile_id']}"
+                        if t.get("pid_mapping_profile_id")
+                        else None,
+                    ),
+                    "target_scte35_pid": t.get("scte35_pid") or None,
                     "alerting_profile": profile_names.get(t.get("alerting_profile_id")),
                     "reassignment_protection": _yes_no(t.get("reassignment_protection")),
                     "termination_protection": _yes_no(t.get("termination_protection")),
@@ -807,7 +836,7 @@ def export_account(client: Any, label: str) -> tuple[bytes, Export]:
     from app.zen.forms import LOOKUP_PATHS
 
     lookups = {}
-    for key in ("clusters", "broadcasters", "event_profiles"):
+    for key in ("clusters", "broadcasters", "event_profiles", "pid_mapping_profiles"):
         try:
             lookups[key] = _rows(client.get(LOOKUP_PATHS[key]))
         except Exception:  # noqa: BLE001 - ids show as #123 instead of names
