@@ -102,6 +102,7 @@ class FakeZen:
             "/events/profiles": [],
             "/transcoding_profiles": [],
             "/aws_accounts": [],
+            "/pid_mapping": [],
         }
         self.next_id = 500
         # Target id → error: assignToChannel reports these as failed (HTTP 200).

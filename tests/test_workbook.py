@@ -285,3 +285,28 @@ def test_workbook_is_admin_only(client, account, make_user):
     assert client.get("/admin/workbook").status_code == 403
     assert client.get("/admin/workbook/template.xlsx").status_code == 403
     assert client.post(f"/admin/accounts/{account.id}/workbook.xlsx").status_code == 403
+
+
+def test_export_writes_pid_profile_and_scte35_pid():
+    res = wbk.export_rows(
+        [src(1, "a"), src(2, "b"), src(3, "c")],
+        {"delivery": [chan(10, "a", 1), chan(11, "b", 2), chan(12, "c", 3)]},
+        {
+            "srt": [
+                tgt(100, "a", 10, pid_mapping_profile_id=3),
+                tgt(101, "b", 11, pid_mapping_profile_id=3, scte35_pid=500),
+                tgt(102, "c", 12, pid_mapping_profile_id=9),
+            ]
+        },
+        {
+            "clusters": CLUSTERS,
+            "broadcasters": BROADCASTERS,
+            "pid_mapping_profiles": [{"id": 3, "name": "Keep video+audio"}],
+        },
+    )
+    (d,) = res.sheets["Defaults"]
+    assert d["target_pid_mapping"] == "Keep video+audio"
+    a, b, c = res.sheets["Paths"]
+    assert a["target_pid_mapping"] is None and a["target_scte35_pid"] is None
+    assert b["target_scte35_pid"] == 500
+    assert c["target_pid_mapping"] == "#9"  # not in the list: shown by id

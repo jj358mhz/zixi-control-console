@@ -33,6 +33,8 @@ LOOKUP_FIELDS = {
     "transcode_profile_id": "transcoding_profiles",
     "transcoding_profile_id": "transcoding_profiles",
     "aws_account_id": "aws_accounts",
+    "pid_mapping_profile_id": "pid_mapping_profiles",
+    "pass_through_pid_map_profile_id": "pid_mapping_profiles",
     "source_id": "sources",
     "transcode_source_id": "sources",
     "transcoded_source_id": "sources",
@@ -45,6 +47,7 @@ LOOKUP_PATHS = {
     "event_profiles": "/events/profiles",
     "transcoding_profiles": "/transcoding_profiles",
     "aws_accounts": "/aws_accounts",
+    "pid_mapping_profiles": "/pid_mapping",
 }
 LOOKUP_TTL_SECONDS = 60
 

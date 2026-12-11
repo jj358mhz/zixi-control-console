@@ -59,6 +59,7 @@ def zen_state(sources=(), channels=(), targets=(), **kw) -> imp.ZenState:
         ],
         tags=[{"id": 1, "name": "wma"}, {"id": 2, "name": "other"}],
         profiles=[{"id": 7, "name": "Standard"}],
+        pid_profiles=[{"id": 3, "name": "Keep video+audio"}, {"id": 4, "name": "Drop teletext"}],
     )
 
 
@@ -556,3 +557,62 @@ def test_caller_sources_and_targets_hold_no_listening_port():
         )
     )
     assert all(a == imp.CREATE for x in p.paths for a in actions(x))
+
+
+# ---- PID mapping profile and SCTE-35 PID on targets (v0.0.27) ----------------------------
+
+
+def test_pid_columns_sit_before_notes_so_earlier_letters_stay():
+    keys = [c.key for c in wbk.SHEETS["Paths"]]
+    assert keys.index("target_pid_mapping") == keys.index("tags") + 1
+    assert keys.index("target_scte35_pid") == keys.index("target_pid_mapping") + 1
+    assert keys.index("notes") == keys.index("target_scte35_pid") + 1
+    assert keys.index("tags") == 19  # column T, as in v0.0.25
+    assert "target_pid_mapping" in [c.key for c in wbk.SHEETS["Defaults"]]
+
+
+def test_pid_profile_comes_from_defaults_and_paths_override_it():
+    d = {**DEFAULTS, "target_pid_mapping": "Keep video+audio"}
+    p = plan(book([path(1), path(2, target_pid_mapping="Drop teletext")], [d]))
+    assert p.ok
+    one, two = (x.steps[2].body for x in p.paths)
+    assert one["pid_mapping_profile_id"] == 3 and two["pid_mapping_profile_id"] == 4
+    assert "scte35_pid" not in one
+    (bare,) = plan(book([path(1)])).paths
+    assert "pid_mapping_profile_id" not in bare.steps[2].body
+
+
+def test_scte35_pid_is_sent_and_range_checked():
+    (ok,) = plan(book([path(1, target_scte35_pid=500)])).paths
+    assert ok.steps[2].body["scte35_pid"] == 500
+    for bad in (15, 8191):
+        (row,) = plan(book([path(1, target_scte35_pid=bad)])).paths
+        assert row.action == imp.ERROR and "SCTE-35 PID must be 16–8190" in row.errors
+
+
+def test_unknown_pid_profile_is_an_error():
+    (row,) = plan(book([path(1, target_pid_mapping="Ghost")])).paths
+    assert "PID mapping profile “Ghost” isn't in ZEN" in row.errors
+    p = plan(book([path(1)], [{**DEFAULTS, "target_pid_mapping": "Ghost"}]))
+    assert "PID mapping profile “Ghost” isn't in ZEN" in " ".join(p.problems)
+
+
+def test_pid_changes_show_on_an_existing_target():
+    state = zen_state(
+        sources=[zen_source(1, "SRC-1")],
+        channels=[zen_channel(10, "SRC-1", 1)],
+        targets=[zen_target(100, "OUT-1", 10, pid_mapping_profile_id=3, scte35_pid=500)],
+    )
+    (same,) = plan(
+        book([path(1, target_pid_mapping="Keep video+audio", target_scte35_pid=500)]), state
+    ).paths
+    assert same.steps[2].action == imp.UNCHANGED
+    (p,) = plan(
+        book([path(1, target_pid_mapping="Drop teletext", target_scte35_pid=600)]), state
+    ).paths
+    changes = [(c.field, c.old, c.new) for c in p.steps[2].changes]
+    assert ("PID mapping profile", "Keep video+audio", "Drop teletext") in changes
+    assert ("SCTE-35 PID", "500", "600") in changes
+    # Blank cells leave both alone.
+    (blank,) = plan(book([path(1)]), state).paths
+    assert blank.steps[2].action == imp.UNCHANGED

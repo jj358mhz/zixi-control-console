@@ -33,6 +33,8 @@ from app.zen.workbook import (
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_PATHS = 5000
+# User PIDs: 0x0010–0x1FFE (lower ones are reserved, 0x1FFF is null packets).
+SCTE35_PID_MIN, SCTE35_PID_MAX = 16, 8190
 PLANNED_SHEETS = ("Defaults", "Paths")  # Clusters and Broadcasters: reference only for now
 
 CREATE, UPDATE, UNCHANGED, ERROR = "create", "update", "unchanged", "error"
@@ -235,6 +237,7 @@ class ZenState:
     tags: list[dict[str, Any]]
     profiles: list[dict[str, Any]]
     lookup_errors: list[str] = field(default_factory=list)
+    pid_profiles: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _rows(reply: Any) -> list[dict[str, Any]]:
@@ -249,7 +252,7 @@ def read_zen(client: Any) -> ZenState:
 
     lookups: dict[str, list[dict[str, Any]]] = {}
     errors = []
-    for key in ("clusters", "broadcasters", "tags", "event_profiles"):
+    for key in ("clusters", "broadcasters", "tags", "event_profiles", "pid_mapping_profiles"):
         try:
             lookups[key] = _rows(client.get(LOOKUP_PATHS[key]))
         except Exception as e:  # noqa: BLE001 - reported on the plan
@@ -264,6 +267,7 @@ def read_zen(client: Any) -> ZenState:
         tags=lookups["tags"],
         profiles=lookups["event_profiles"],
         lookup_errors=errors,
+        pid_profiles=lookups["pid_mapping_profiles"],
     )
 
 
@@ -387,6 +391,8 @@ class _Resolver:
         self.tag_names = _names_by_id(zen.tags)
         self.profile_ids = _ids_by_name(zen.profiles)
         self.profile_names = _names_by_id(zen.profiles)
+        self.pid_ids = _ids_by_name(zen.pid_profiles)
+        self.pid_names = _names_by_id(zen.pid_profiles)
 
     def tags(self, text: str, errors: list[str]) -> list[int]:
         out = []
@@ -443,6 +449,8 @@ def _plan_defaults(parsed: Parsed, res: _Resolver, problems: list[str]) -> dict[
             d["profile_id"] = res.profile_ids.get(v["alerting_profile"])
             if d["profile_id"] is None:
                 errs.append(f"alerting profile “{v['alerting_profile']}” isn't in ZEN")
+        if v.get("target_pid_mapping") and v["target_pid_mapping"] not in res.pid_ids:
+            errs.append(f"PID mapping profile “{v['target_pid_mapping']}” isn't in ZEN")
         for key, allowed in (
             ("source_mode", SOURCE_MODES),
             ("target_mode", TARGET_MODES),
@@ -677,6 +685,8 @@ def _plan_target(
     for key, value in (
         ("password", eff.get("target_passphrase")),
         ("alerting_profile_id", eff.get("profile_id")),
+        ("pid_mapping_profile_id", eff.get("pid_profile_id")),
+        ("scte35_pid", eff.get("target_scte35_pid")),
         ("is_enabled", eff.get("enabled")),
         ("reassignment_protection", eff.get("reassignment_protection")),
         ("termination_protection", eff.get("termination_protection")),
@@ -703,6 +713,14 @@ def _plan_target(
         _cmp(step, "Stream ID", current.get("srt_stream_id"), body.get("srt_stream_id"))
     _cmp(step, "Latency (ms)", current.get("latency"), body["latency"])
     _cmp(step, "Encryption", current.get("encryption") or "none", body["encryption"])
+    _cmp(
+        step,
+        "PID mapping profile",
+        current.get("pid_mapping_profile_id"),
+        body.get("pid_mapping_profile_id"),
+        lambda i: res.pid_names.get(i, f"#{i}"),
+    )
+    _cmp(step, "SCTE-35 PID", current.get("scte35_pid"), body.get("scte35_pid"))
     old_ch = current.get("passthrough_channel_id")
     ch_name = channels_by_id.get(old_ch, {}).get("name") if old_ch else None
     if channel_step.zen_id is None or old_ch != channel_step.zen_id:
@@ -829,6 +847,13 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
                 errs.append(f"{key.replace('_', ' ')} “{eff.get(key)}” isn't one of the choices")
         if eff.get("target_encryption") not in (None, "none", "aes128", "aes192", "aes256"):
             errs.append(f"target encryption “{eff['target_encryption']}” isn't one of the choices")
+        if eff.get("target_pid_mapping"):
+            eff["pid_profile_id"] = res.pid_ids.get(eff["target_pid_mapping"])
+            if eff["pid_profile_id"] is None:
+                errs.append(f"PID mapping profile “{eff['target_pid_mapping']}” isn't in ZEN")
+        pid = eff.get("target_scte35_pid")
+        if pid is not None and not SCTE35_PID_MIN <= pid <= SCTE35_PID_MAX:
+            errs.append(f"SCTE-35 PID must be {SCTE35_PID_MIN}–{SCTE35_PID_MAX}")
         if errs:
             continue
 
