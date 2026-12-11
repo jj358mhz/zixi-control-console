@@ -6,6 +6,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.23] - 2026-12-10
+
+### ✨ Added
+- **Commissioning workbook** (admins: ZEN Accounts → **Workbook**), the
+  first step of [#32](https://github.com/jj358mhz/zixi-control-console/issues/32).
+  An Excel workbook describing ZEN objects:
+  - **Paths**: one row per signal path, an SRT source → pass-through
+    channel → SRT target.
+  - **Defaults**: one row per cluster for what its paths share (access
+    tags, SRT modes, latency, max bitrate, broadcaster, encryption,
+    protections). A blank cell in Paths takes the cluster's value.
+  - **Clusters** and **Broadcasters**: where paths run, AWS or on-prem.
+  - Dropdowns offer both SRT modes for sources (*Listener*, the sender
+    calls in, or *Caller*, Zixi pulls) and targets (*Listener*, the
+    receiver pulls, or *Caller*, Zixi pushes). Required columns are
+    marked, every column has a note, and text columns stay text.
+- Download it as an empty **template**, as an **example** with made-up
+  names, or as an **export** of an account read from ZEN Master now. The
+  export fills in ZEN ids, keeps only what differs from each cluster's
+  defaults on the path rows, never includes passphrases, and lists
+  objects that aren't SRT paths yet on a *Not exported* sheet. Exports
+  are recorded in the admin audit log.
+
 ## [0.0.22] - 2026-12-10
 
 ### 🐛 Fixed
@@ -355,7 +378,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deploy to the Utility Pi** on push to `main` and on version tags.
 
 
-[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.22...HEAD
+[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.23...HEAD
+[0.0.23]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.22...v0.0.23
 [0.0.22]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.21...v0.0.22
 [0.0.21]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.20...v0.0.21
 [0.0.20]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.19...v0.0.20

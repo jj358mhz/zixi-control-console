@@ -40,6 +40,7 @@
             {% if current_user.is_admin %}
             <a href="{{ url_for('admin.audit_log') }}" class="site-header__link{% if ep == 'admin.audit_log' %} site-header__link--active{% endif %}">Audit Log</a>
             <a href="{{ url_for('admin.list_accounts') }}" class="site-header__link{% if ep.startswith('admin.') and 'account' in ep %} site-header__link--active{% endif %}">ZEN Accounts</a>
+            <a href="{{ url_for('admin.workbook_page') }}" class="site-header__link{% if ep.startswith('admin.workbook') %} site-header__link--active{% endif %}">Workbook</a>
             <a href="{{ url_for('admin.list_users') }}" class="site-header__link{% if ep.startswith('admin.') and 'user' in ep %} site-header__link--active{% endif %}">Users</a>
             {% endif %}
             <span class="site-header__user">{{ current_user.email }}</span>

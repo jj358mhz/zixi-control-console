@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Workbook{% endblock %}
+{% block content %}
+<div class="page-header"><h1>Workbook</h1></div>
+
+<p class="workbook__lead">
+    An Excel workbook that describes ZEN objects: one row per signal path
+    (SRT source → pass-through channel → SRT target), with shared settings
+    per cluster. Format version {{ format_version }}. Importing it comes in a
+    later release (<a href="https://github.com/jj358mhz/zixi-control-console/issues/32" target="_blank" rel="noopener">#32</a>).
+</p>
+
+<div class="workbook__cards">
+    <section class="card workbook__card">
+        <h2>Template</h2>
+        <p class="muted">Empty sheets with dropdowns, required columns marked and a note on every column.</p>
+        <a class="button button--primary" href="{{ url_for('admin.workbook_template') }}">Download template</a>
+    </section>
+    <section class="card workbook__card">
+        <h2>Example</h2>
+        <p class="muted">The template filled in with made-up names: an AWS cluster with listener and caller sources, and an on-prem cluster pushing to a receiver.</p>
+        <a class="button" href="{{ url_for('admin.workbook_example') }}">Download example</a>
+    </section>
+    <section class="card workbook__card">
+        <h2>Export an account</h2>
+        <p class="muted">Reads the account from ZEN Master now. Passphrases are never exported. Objects that aren't SRT paths are listed on a <em>Not exported</em> sheet.</p>
+        {% for a in accounts %}
+        <form method="post" action="{{ url_for('admin.workbook_export', account_id=a.id) }}" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="button">Export {{ a.label }}</button>
+        </form>
+        {% else %}
+        <p class="muted">No ZEN accounts yet.</p>
+        {% endfor %}
+    </section>
+</div>
+
+<h2 class="workbook__h">Sheets and columns</h2>
+<p class="muted">Purple: required. Grey: ZEN ids filled by export. A blank cell means the cluster's default, or "leave as it is"; it never clears a setting.</p>
+{% for name, cols in sheets.items() %}
+<details class="workbook__sheet"{% if name == 'Paths' %} open{% endif %}>
+    <summary><strong>{{ name }}</strong> <span class="muted">· {{ cols|length }} columns</span></summary>
+    <table class="data-table workbook__cols">
+        <thead><tr><th>Column</th><th>Note</th></tr></thead>
+        <tbody>
+        {% for c in cols %}
+        <tr>
+            <td class="nowrap"><span class="workbook__col workbook__col--{{ 'zen' if c.kind == 'zen_id' else ('req' if c.required else 'opt') }}">{{ c.header }}</span></td>
+            <td>{{ c.note }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</details>
+{% endfor %}
+{% endblock %}

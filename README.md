@@ -73,6 +73,13 @@ HTMX, SQLite, no build step.
   checked (table ID, length, CRC-32) and confirmed before it goes into the
   live stream, honours dry-run, and is audited. The page also lists the
   SCTE-35 messages ZEN Master logged on the source in the last 6 hours.
+- 📗 **Commissioning workbook** (admins, ZEN Accounts → Workbook): an Excel
+  template with one row per signal path (SRT source → pass-through channel
+  → SRT target) and shared settings per cluster, with dropdowns for both SRT
+  modes, required columns marked and a note on every column. Download it
+  empty, as a filled-in example, or as an export of an account (never with
+  passphrases). Importing it is next
+  ([#32](https://github.com/jj358mhz/zixi-control-console/issues/32)).
 - 🧪 **Dry-run mode**: a toggle that skips the API call but still writes an
   audit event.
 - 📜 **Two audit trails**: *Actions* records every enable, disable, mute and
@@ -266,4 +273,6 @@ Release notes use the CHANGELOG section's headings (🚀 Added, 💄 Changed, �
 
 ## 🛣️ Next up
 
+- Import the workbook: plan, then apply
+  ([#32](https://github.com/jj358mhz/zixi-control-console/issues/32))
 - Live events, clusters and broadcasters

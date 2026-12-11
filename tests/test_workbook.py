@@ -1,0 +1,284 @@
+"""The commissioning workbook: template, example and export (v0.0.23, issue #32)."""
+
+from __future__ import annotations
+
+import io
+
+from openpyxl import load_workbook
+
+from app.models import AdminEvent, db
+from app.zen import workbook as wbk
+from tests.conftest import login
+
+
+def load(data: bytes):
+    return load_workbook(io.BytesIO(data))
+
+
+def headers(ws) -> list[str]:
+    return [c.value for c in ws[1] if c.value is not None]
+
+
+def data_rows(ws) -> list[dict]:
+    keys = [c.key for c in wbk.SHEETS[ws.title]]
+    out = []
+    for row in ws.iter_rows(min_row=wbk.FIRST_ROW, values_only=True):
+        if any(v is not None for v in row):
+            out.append({k: v for k, v in zip(keys, row, strict=False) if v is not None})
+    return out
+
+
+# ---- template ---------------------------------------------------------------------
+
+
+def test_template_sheets_headers_and_lists():
+    wb = load(wbk.template())
+    assert wb.sheetnames == ["Guide", "Defaults", "Paths", "Clusters", "Broadcasters", "Lists"]
+    assert wb["Lists"].sheet_state == "hidden" and wb["Lists"]["B1"].value == wbk.FORMAT_VERSION
+    for name, cols in wbk.SHEETS.items():
+        assert headers(wb[name]) == [c.header for c in cols]
+        assert wb[name].freeze_panes.endswith(str(wbk.FIRST_ROW))
+        assert data_rows(wb[name]) == []
+    # Every header is unique across a sheet, so the importer never reads by position.
+    for cols in wbk.SHEETS.values():
+        assert len({c.header for c in cols}) == len(cols)
+    assert set(wbk.LISTS) <= set(wb.defined_names)
+
+
+def test_template_dropdowns_and_text_cells():
+    ws = load(wbk.template())["Paths"]
+    by_formula = {dv.formula1: dv for dv in ws.data_validations.dataValidation}
+    assert "SourceModes" in by_formula and "TargetModes" in by_formula
+    assert by_formula["SourceModes"].showErrorMessage is True
+    # A broadcaster's name is allowed as well as the list's choices.
+    assert by_formula["SourceBroadcasters"].showErrorMessage is False
+    col = [c.key for c in wbk.SHEETS["Paths"]].index("source_passphrase") + 1
+    assert ws.cell(row=wbk.FIRST_ROW, column=col).number_format == "@"
+
+
+def test_both_srt_modes_offered_for_sources_and_targets():
+    wb = load(wbk.template())
+    lists = wb["Lists"]
+    values = {
+        lists.cell(row=1, column=c).value: [
+            lists.cell(row=r, column=c).value
+            for r in range(2, 8)
+            if lists.cell(row=r, column=c).value
+        ]
+        for c in range(3, 3 + len(wbk.LISTS))
+    }
+    assert values["SourceModes"] == [wbk.SOURCE_LISTENER, wbk.SOURCE_CALLER]
+    assert values["TargetModes"] == [wbk.TARGET_LISTENER, wbk.TARGET_CALLER]
+
+
+def test_example_rows_are_complete():
+    wb = load(wbk.example())
+    paths, defaults = data_rows(wb["Paths"]), data_rows(wb["Defaults"])
+    clusters = {d["cluster"] for d in defaults}
+    required = [c.key for c in wbk.SHEETS["Paths"] if c.required]
+    assert len(paths) == 5
+    for p in paths:
+        assert all(k in p for k in required), p
+        assert p["cluster"] in clusters
+    assert {p.get("source_mode") for p in paths} == {None, wbk.SOURCE_CALLER}
+
+
+# ---- export -------------------------------------------------------------------------
+
+CLUSTERS = [{"id": 4328, "name": "east"}]
+BROADCASTERS = [
+    {"id": 20885, "name": "bx-5", "broadcaster_cluster_id": 4328, "public_ip": "54.1.2.3"}
+]
+
+
+def src(id, name, **kw):
+    row = {
+        "id": id,
+        "name": name,
+        "type": "srt",
+        "srt_mode": "push",
+        "listening_port": 40005,
+        "latency": 1000,
+        "max_bitrate": 25_000_000,
+        "target_broadcaster_id": 20885,
+        "broadcaster_cluster_id": 4328,
+        "password": "s3cret-source",
+        "resourceTags": [{"id": 1, "name": "wma"}],
+    }
+    return {**row, **kw}
+
+
+def chan(id, name, source_id, **kw):
+    return {
+        "id": id,
+        "name": name,
+        "broadcaster_cluster_id": 4328,
+        "target_broadcaster_id": 0,
+        "sources": [{"source_id": source_id, "primary": 1}],
+        **kw,
+    }
+
+
+def tgt(id, name, channel_id, **kw):
+    row = {
+        "id": id,
+        "name": name,
+        "pull_mode": 1,
+        "host": None,
+        "port": 45899,
+        "latency": 1000,
+        "encryption": "aes256",
+        "password": "s3cret-target",
+        "passthrough_channel_id": channel_id,
+        "reassignment_protection": 0,
+        "termination_protection": 0,
+        "is_enabled": 1,
+    }
+    return {**row, **kw}
+
+
+def run_export(sources, channels, targets):
+    return wbk.export_rows(
+        sources,
+        {"delivery": channels},
+        targets,
+        {"clusters": CLUSTERS, "broadcasters": BROADCASTERS},
+    )
+
+
+def test_export_paths_defaults_and_overrides():
+    res = run_export(
+        [
+            src(1, "src-1"),
+            src(2, "src-2", listening_port=40010),
+            src(
+                3,
+                "src-3",
+                srt_mode="pull",
+                remote_host="47.1.1.1",
+                remote_port=10122,
+                listening_port=0,
+                latency=4000,
+            ),
+        ],
+        [chan(10, "src-1", 1), chan(11, "src-2", 2), chan(12, "src-3", 3)],
+        {
+            "srt": [
+                tgt(100, "out-1", 10),
+                tgt(101, "out-2", 11, port=45900),
+                tgt(102, "out-3", 12, pull_mode=0, host="slicer.example", srt_stream_id="x"),
+            ]
+        },
+    )
+    (d,) = res.sheets["Defaults"]
+    assert d["cluster"] == "east" and d["tags"] == "wma"
+    assert d["source_mode"] == wbk.SOURCE_LISTENER and d["target_mode"] == wbk.TARGET_LISTENER
+    assert d["source_broadcaster"] == "bx-5" and d["source_max_bitrate"] == 25
+    assert d["source_latency"] == 1000 and d["target_encryption"] == "aes256"
+
+    p1, p2, p3 = res.sheets["Paths"]
+    # Values equal to the cluster's default are left blank.
+    assert p1["source_mode"] is None and p1["source_latency"] is None
+    assert (p1["source"], p1["channel"], p1["target"]) == ("src-1", "src-1", "out-1")
+    assert (p1["source_port"], p1["target_port"]) == (40005, 45899)
+    assert (p1["source_id"], p1["channel_id"], p1["target_id"]) == (1, 10, 100)
+    assert p2["source_port"] == 40010
+    # A caller source and a caller target carry their own mode, host and port.
+    assert p3["source_mode"] == wbk.SOURCE_CALLER and p3["source_host"] == "47.1.1.1"
+    assert p3["source_port"] == 10122 and p3["source_latency"] == 4000
+    assert p3["target_mode"] == wbk.TARGET_CALLER and p3["target_host"] == "slicer.example"
+    assert p3["target_stream_id"] == "x"
+    assert res.skipped == []
+
+
+def test_export_never_carries_passphrases():
+    res = run_export([src(1, "src-1")], [chan(10, "c", 1)], {"srt": [tgt(100, "out-1", 10)]})
+    data = wbk.build(res.sheets, skipped=res.skipped)
+    text = repr([list(ws.values) for ws in load(data).worksheets])
+    assert "s3cret" not in text
+
+
+def test_export_lists_what_isnt_a_path():
+    res = wbk.export_rows(
+        [src(1, "src-1"), src(2, "file-1", type="file"), src(3, "lonely")],
+        {
+            "delivery": [chan(10, "c", 1), chan(11, "file-chan", 2), chan(12, "empty", 1)],
+            "adaptive": [{"id": 20, "name": "abr"}],
+        },
+        {
+            "srt": [tgt(100, "ok", 10), tgt(101, "unassigned", None), tgt(102, "from-file", 11)],
+            "rtmp": [{"id": 200, "name": "yt"}],
+        },
+        {},
+    )
+    assert [p["target"] for p in res.sheets["Paths"]] == ["ok"]
+    assert res.sheets["Paths"][0]["cluster"] == "#4328"  # no cluster list: shown by id
+    joined = "\n".join(res.skipped)
+    for words in (
+        "Target yt: rtmp targets",
+        "Target unassigned: not on a pass-through channel",
+        "Target from-file: its channel has file source",
+        "Source lonely: not the source of an SRT path",
+        "Channel empty: no SRT target",
+        "Channel abr: adaptive channels",
+    ):
+        assert words in joined
+
+
+def test_export_notes_per_path_differences():
+    res = run_export(
+        [src(1, "a"), src(2, "b"), src(3, "c", resourceTags=[{"name": "other"}])],
+        [chan(10, "a", 1), chan(11, "b", 2), chan(12, "c", 3)],
+        {
+            "srt": [
+                tgt(100, "a", 10),
+                tgt(101, "b", 11),
+                tgt(102, "c", 12, reassignment_protection=1),
+            ]
+        },
+    )
+    c = res.sheets["Paths"][2]
+    assert "Access tags: other" in c["notes"] and "Reassignment protection: Yes" in c["notes"]
+
+
+# ---- pages ----------------------------------------------------------------------------
+
+
+def test_workbook_page_and_downloads(admin_client, account):
+    html = admin_client.get("/admin/workbook").get_data(as_text=True)
+    assert "Download template" in html and f"Export {account.label}" in html
+    assert "Source SRT mode" in html
+    for path in ("/admin/workbook/template.xlsx", "/admin/workbook/example.xlsx"):
+        resp = admin_client.get(path)
+        assert resp.status_code == 200 and resp.mimetype == wbk_mime()
+        assert load(resp.data)["Paths"]["A1"].value == "Path ID"
+
+
+def wbk_mime():
+    return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def test_export_download_is_audited(admin_client, account, zen):
+    zen.sources[0].update(srt_mode="push", listening_port=40005, broadcaster_cluster_id=7)
+    resp = admin_client.post(f"/admin/accounts/{account.id}/workbook.xlsx")
+    assert resp.status_code == 200 and resp.mimetype == wbk_mime()
+    assert "attachment" in resp.headers["Content-Disposition"]
+    wb = load(resp.data)
+    assert "Not exported" in wb.sheetnames  # the fake's push target isn't a path
+    ev = db.session.query(AdminEvent).order_by(AdminEvent.id.desc()).first()
+    assert ev.action == "export" and "workbook" in ev.summary
+
+
+def test_export_failure_is_shown(admin_client, account, zen):
+    zen.fail[("GET", "/sources")] = (500, "Boom")
+    resp = admin_client.post(f"/admin/accounts/{account.id}/workbook.xlsx")
+    assert resp.status_code == 302
+    assert "Boom" in admin_client.get("/admin/workbook").get_data(as_text=True)
+
+
+def test_workbook_is_admin_only(client, account, make_user):
+    make_user("op@example.com", "operator-pass-1", accounts=[account])
+    login(client, "op@example.com", "operator-pass-1")
+    assert client.get("/admin/workbook").status_code == 403
+    assert client.get("/admin/workbook/template.xlsx").status_code == 403
+    assert client.post(f"/admin/accounts/{account.id}/workbook.xlsx").status_code == 403

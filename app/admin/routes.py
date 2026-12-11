@@ -2,9 +2,20 @@
 
 from __future__ import annotations
 
+import re
+from datetime import UTC, datetime
 from functools import wraps
 
-from flask import abort, current_app, flash, redirect, render_template, request, url_for
+from flask import (
+    Response,
+    abort,
+    current_app,
+    flash,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
 from flask_login import current_user, login_required
 
 from app.admin import bp
@@ -12,6 +23,7 @@ from app.admin.forms import UserAccountsForm, UserForm, ZenAccountForm
 from app.auth.passwords import hash_password
 from app.crypto import decrypt, encrypt, mask
 from app.models import AdminEvent, AuditEvent, User, ZenAccount, db
+from app.zen import workbook
 from app.zen.client import ZenAPIError
 from app.zen.sync import client_for, sync_account
 
@@ -340,3 +352,62 @@ def audit_log():
             )
         events = query.order_by(AuditEvent.timestamp.desc()).limit(500).all()
     return render_template("admin/audit_log.html", tab=tab, events=events, q=q)
+
+
+# ---- workbook (issue #32) -------------------------------------------------------
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _xlsx(data: bytes, filename: str) -> Response:
+    return Response(
+        data,
+        mimetype=XLSX,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@bp.route("/workbook")
+@admin_required
+def workbook_page():
+    accounts = db.session.query(ZenAccount).order_by(ZenAccount.label).all()
+    return render_template(
+        "admin/workbook.html",
+        accounts=accounts,
+        sheets=workbook.SHEETS,
+        format_version=workbook.FORMAT_VERSION,
+    )
+
+
+@bp.route("/workbook/template.xlsx")
+@admin_required
+def workbook_template():
+    return _xlsx(workbook.template(), "zixi-workbook-template.xlsx")
+
+
+@bp.route("/workbook/example.xlsx")
+@admin_required
+def workbook_example():
+    return _xlsx(workbook.example(), "zixi-workbook-example.xlsx")
+
+
+@bp.route("/accounts/<int:account_id>/workbook.xlsx", methods=["POST"])
+@admin_required
+def workbook_export(account_id: int):
+    account = _account_or_404(account_id)
+    try:
+        data, result = workbook.export_account(client_for(account), account.label)
+    except ZenAPIError as e:
+        flash(f"Export of {account.label} failed: {e}", "error")
+        return redirect(url_for("admin.workbook_page"))
+    record(
+        "zen_account",
+        "export",
+        f"Exported {account.label} to a workbook: {result.paths} paths, "
+        f"{len(result.skipped)} objects not exported",
+        target=account.label,
+    )
+    db.session.commit()
+    slug = re.sub(r"[^A-Za-z0-9_-]+", "-", account.label).strip("-") or "account"
+    day = datetime.now(UTC).strftime("%Y-%m-%d")
+    return _xlsx(data, f"zixi-{slug}-{day}.xlsx")

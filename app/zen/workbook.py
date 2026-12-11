@@ -1,0 +1,812 @@
+"""The commissioning workbook: an .xlsx describing ZEN objects (issue #32).
+
+One row on the **Paths** sheet is one signal path: an SRT source, the
+pass-through channel it feeds, and the SRT target that channel sends to.
+**Defaults** holds the settings shared by a cluster's paths, so path rows
+only carry what differs. **Clusters** and **Broadcasters** list where paths
+run. A hidden **Lists** sheet feeds the dropdowns.
+
+Rows start on row 3: row 1 holds the column names the importer reads, row 2
+a note on each column. A blank cell always means "use the default" (or, for
+an existing object, "leave it as it is"), never "clear it". Passphrases are
+never exported.
+
+This module builds the template, the example and an account's export. The
+importer (plan and apply) comes in later releases and reads the same COLUMNS.
+"""
+
+from __future__ import annotations
+
+import io
+from collections import Counter
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from openpyxl import Workbook
+from openpyxl.comments import Comment
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+from openpyxl.workbook.defined_name import DefinedName
+from openpyxl.worksheet.datavalidation import DataValidation
+from openpyxl.worksheet.worksheet import Worksheet
+
+FORMAT_VERSION = 1
+FIRST_ROW = 3  # 1: column names, 2: notes
+MAX_ROWS = 5000  # how far down dropdowns reach
+
+# ---- dropdown values -------------------------------------------------------------
+
+SOURCE_LISTENER = "Listener (sender calls in)"
+SOURCE_CALLER = "Caller (Zixi pulls)"
+TARGET_LISTENER = "Listener (receiver pulls)"
+TARGET_CALLER = "Caller (Zixi pushes)"
+
+# Each list's values, and how they map onto the API.
+SOURCE_MODES = {SOURCE_LISTENER: "push", SOURCE_CALLER: "pull"}  # srt_mode
+TARGET_MODES = {TARGET_LISTENER: True, TARGET_CALLER: False}  # pull_mode
+ENCRYPTIONS = ["none", "aes128", "aes192", "aes256"]
+YES_NO = ["Yes", "No"]
+CLUSTER_TYPES = ["AWS", "On-prem"]
+# A source's broadcaster: a broadcaster's name, or one of these.
+SOURCE_BROADCASTER_CHOICES = {
+    "Prefer primary": -1,
+    "Primary only": -2,
+    "Backup only": -3,
+    "Prefer backup": -4,
+}
+CHANNEL_BROADCASTER_CHOICES = {"Any": 0, "Primary only": -2, "Backup only": -3}
+
+LISTS: dict[str, list[str]] = {
+    "SourceModes": list(SOURCE_MODES),
+    "TargetModes": list(TARGET_MODES),
+    "Encryptions": ENCRYPTIONS,
+    "YesNo": YES_NO,
+    "ClusterTypes": CLUSTER_TYPES,
+    "SourceBroadcasters": list(SOURCE_BROADCASTER_CHOICES),
+    "ChannelBroadcasters": list(CHANNEL_BROADCASTER_CHOICES),
+}
+
+
+# ---- columns ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Column:
+    key: str
+    header: str
+    note: str
+    required: bool = False
+    choices: str | None = None  # a LISTS name
+    strict: bool = True  # False: the dropdown suggests, other values allowed
+    kind: str = "text"  # text, int, number, secret, zen_id
+    width: int = 18
+
+
+SHEETS: dict[str, list[Column]] = {
+    "Defaults": [
+        Column("cluster", "Cluster", "Cluster name, as on the Clusters sheet.", True, width=20),
+        Column(
+            "tags",
+            "Access tags",
+            "Tag names, comma-separated. ZEN requires at least one.",
+            True,
+            width=22,
+        ),
+        Column(
+            "source_mode",
+            "Source SRT mode",
+            "How the source receives.",
+            True,
+            "SourceModes",
+            width=26,
+        ),
+        Column(
+            "source_broadcaster",
+            "Source broadcaster",
+            "A broadcaster's name, or Prefer primary / Primary only / Backup only / Prefer "
+            "backup. A Listener source needs a broadcaster's name.",
+            choices="SourceBroadcasters",
+            strict=False,
+            width=20,
+        ),
+        Column("source_latency", "Source latency (ms)", "SRT latency, ms.", True, kind="int"),
+        Column(
+            "source_max_bitrate",
+            "Source max bitrate (Mb/s)",
+            "Highest bitrate expected, Mb/s.",
+            True,
+            kind="number",
+        ),
+        Column(
+            "channel_broadcaster",
+            "Channel broadcaster",
+            "Which broadcasters the channel may use. Blank: Any.",
+            choices="ChannelBroadcasters",
+        ),
+        Column(
+            "target_mode", "Target SRT mode", "How the target sends.", True, "TargetModes", width=26
+        ),
+        Column("target_latency", "Target latency (ms)", "SRT latency, ms.", True, kind="int"),
+        Column("target_encryption", "Target encryption", "Blank: none.", choices="Encryptions"),
+        Column(
+            "alerting_profile", "Alerting profile", "Profile name. Blank: ZEN's default.", width=20
+        ),
+        Column(
+            "reassignment_protection",
+            "Reassignment protection",
+            "Yes: the target can't be moved to another channel.",
+            choices="YesNo",
+        ),
+        Column(
+            "termination_protection",
+            "Termination protection",
+            "Yes: the target can't be deleted.",
+            choices="YesNo",
+        ),
+        Column("enabled", "Enabled", "Blank: Yes.", choices="YesNo", width=10),
+    ],
+    "Paths": [
+        Column("path", "Path ID", "Your name for the path; unique on this sheet.", True, width=24),
+        Column(
+            "cluster",
+            "Cluster",
+            "Cluster name. Its Defaults row fills blank cells.",
+            True,
+            width=20,
+        ),
+        Column("source", "Source name", "Unique among sources.", True, width=24),
+        Column(
+            "source_mode",
+            "Source SRT mode",
+            "Blank: the cluster's default.",
+            choices="SourceModes",
+            width=26,
+        ),
+        Column(
+            "source_port",
+            "Source port",
+            "Listener: the port the source listens on. Caller: the remote port it pulls from.",
+            True,
+            kind="int",
+            width=12,
+        ),
+        Column(
+            "source_host",
+            "Source remote host",
+            "Caller only: the host or IP to pull from.",
+            width=22,
+        ),
+        Column(
+            "source_passphrase",
+            "Source passphrase",
+            "Blank: none for a new source, unchanged for an existing one.",
+            kind="secret",
+        ),
+        Column(
+            "source_broadcaster",
+            "Source broadcaster",
+            "Blank: the cluster's default.",
+            choices="SourceBroadcasters",
+            strict=False,
+            width=20,
+        ),
+        Column(
+            "source_latency", "Source latency (ms)", "Blank: the cluster's default.", kind="int"
+        ),
+        Column(
+            "source_max_bitrate",
+            "Source max bitrate (Mb/s)",
+            "Blank: the cluster's default.",
+            kind="number",
+        ),
+        Column(
+            "channel",
+            "Channel name",
+            "Pass-through channel. Unique among channels.",
+            True,
+            width=24,
+        ),
+        Column("target", "Target name", "Unique among targets.", True, width=24),
+        Column(
+            "target_mode",
+            "Target SRT mode",
+            "Blank: the cluster's default.",
+            choices="TargetModes",
+            width=26,
+        ),
+        Column("target_host", "Target host", "Caller only: the receiver's host or IP.", width=30),
+        Column(
+            "target_port",
+            "Target port",
+            "Listener: the port Zixi listens on. Caller: the receiver's port.",
+            True,
+            kind="int",
+            width=12,
+        ),
+        Column(
+            "target_passphrase",
+            "Target passphrase",
+            "Blank: none for a new target, unchanged for an existing one.",
+            kind="secret",
+        ),
+        Column("target_stream_id", "Target stream ID", "Caller only: SRT stream ID, if any."),
+        Column(
+            "target_latency", "Target latency (ms)", "Blank: the cluster's default.", kind="int"
+        ),
+        Column(
+            "target_encryption",
+            "Target encryption",
+            "Blank: the cluster's default.",
+            choices="Encryptions",
+        ),
+        Column("notes", "Notes", "Free text; the console ignores it.", width=30),
+        Column(
+            "source_id", "ZEN source ID", "Filled by export. Don't edit.", kind="zen_id", width=12
+        ),
+        Column(
+            "channel_id", "ZEN channel ID", "Filled by export. Don't edit.", kind="zen_id", width=12
+        ),
+        Column(
+            "target_id", "ZEN target ID", "Filled by export. Don't edit.", kind="zen_id", width=12
+        ),
+    ],
+    "Clusters": [
+        Column("name", "Cluster", "Cluster name in ZEN.", True, width=22),
+        Column(
+            "type",
+            "Type",
+            "AWS (ZEN launches broadcasters) or On-prem.",
+            True,
+            "ClusterTypes",
+            width=10,
+        ),
+        Column("region", "AWS region", "AWS only, e.g. us-east-1.", width=14),
+        Column("notes", "Notes", "Free text.", width=30),
+        Column("id", "ZEN cluster ID", "Filled by export. Don't edit.", kind="zen_id", width=12),
+    ],
+    "Broadcasters": [
+        Column("cluster", "Cluster", "The cluster it belongs to.", True, width=22),
+        Column("name", "Broadcaster", "Broadcaster name in ZEN.", True, width=22),
+        Column("public_ip", "Public IP / host", "Where senders and receivers reach it.", width=20),
+        Column("private_ip", "Private IP", "Inside the VPC or LAN.", width=16),
+        Column("notes", "Notes", "Free text.", width=30),
+        Column(
+            "id", "ZEN broadcaster ID", "Filled by export. Don't edit.", kind="zen_id", width=12
+        ),
+    ],
+}
+
+# Path columns that, left blank, take the cluster's value from Defaults.
+DEFAULTED = [
+    "source_mode",
+    "source_broadcaster",
+    "source_latency",
+    "source_max_bitrate",
+    "target_mode",
+    "target_latency",
+    "target_encryption",
+]
+
+# ---- styling ---------------------------------------------------------------------
+
+_HEAD = Font(bold=True, color="FFFFFF")
+_FILL_HEAD = PatternFill("solid", fgColor="3B2A5C")
+_FILL_REQUIRED = PatternFill("solid", fgColor="8B1ECF")
+_FILL_ZEN = PatternFill("solid", fgColor="5A5A66")
+_NOTE = Font(italic=True, color="555555", size=9)
+_FILL_NOTE = PatternFill("solid", fgColor="F1ECF7")
+_FILL_READONLY = PatternFill("solid", fgColor="EEEEEE")
+_WRAP = Alignment(wrap_text=True, vertical="top")
+
+GUIDE = [
+    ("Zixi Control Console workbook", "title"),
+    (f"Format version {FORMAT_VERSION}. Import and export: ZEN Accounts → Workbook.", "dim"),
+    ("", None),
+    ("What each sheet is", "h"),
+    ("Paths — one row per signal path: SRT source → pass-through channel → SRT target.", None),
+    (
+        "Defaults — one row per cluster: settings its paths share. A blank cell in Paths "
+        "takes the cluster's value from here.",
+        None,
+    ),
+    (
+        "Clusters, Broadcasters — where paths run. For reference now; created by a later release.",
+        None,
+    ),
+    ("", None),
+    ("Rules", "h"),
+    (
+        "Row 1 holds the column names the console reads; don't rename them. Row 2 is a note. "
+        "Data starts on row 3.",
+        None,
+    ),
+    ("Purple headers are required. Grey headers are ZEN ids filled by export; leave them.", None),
+    ("A blank cell never clears anything: it means the default, or 'leave as it is'.", None),
+    ("Names are how rows match ZEN objects, so a renamed row looks like a new object.", None),
+    ("Passphrases are never exported. Treat a filled-in workbook as a secret.", None),
+    ("Other columns and sheets are allowed: the console ignores them.", None),
+    ("", None),
+    ("SRT modes", "h"),
+    (
+        f"Source: '{SOURCE_LISTENER}' = ZEN listens on Source port. "
+        f"'{SOURCE_CALLER}' = ZEN calls Source remote host : Source port.",
+        None,
+    ),
+    (
+        f"Target: '{TARGET_LISTENER}' = ZEN listens on Target port and the receiver pulls. "
+        f"'{TARGET_CALLER}' = ZEN calls Target host : Target port.",
+        None,
+    ),
+    ("", None),
+    ("Linking to a planning sheet you already have", "h"),
+    (
+        "Copy these sheets into your own workbook and fill Paths with formulas that point at "
+        "your sheet, e.g. Source name in C3:  =YourSheet!Q2  then fill down. Your sheet stays "
+        "the master; save and upload the whole workbook. The console reads the saved values.",
+        None,
+    ),
+    ("Keep any number that isn't a quantity (PID lists, IDs with leading zeros) as text.", None),
+]
+
+
+# ---- building ------------------------------------------------------------------------
+
+
+def _add_lists(wb: Workbook) -> None:
+    ws = wb.create_sheet("Lists")
+    ws.sheet_state = "hidden"
+    ws["A1"], ws["B1"] = "format", FORMAT_VERSION
+    for i, (name, values) in enumerate(LISTS.items(), start=3):
+        col = get_column_letter(i)
+        ws[f"{col}1"] = name
+        for r, v in enumerate(values, start=2):
+            ws[f"{col}{r}"] = v
+        ref = f"Lists!${col}$2:${col}${len(values) + 1}"
+        wb.defined_names[name] = DefinedName(name, attr_text=ref)
+
+
+def _add_guide(wb: Workbook) -> None:
+    ws = wb.active
+    ws.title = "Guide"
+    ws.column_dimensions["A"].width = 120
+    for r, (text, style) in enumerate(GUIDE, start=1):
+        cell = ws.cell(row=r, column=1, value=text)
+        cell.alignment = Alignment(wrap_text=True, vertical="top")
+        if style == "title":
+            cell.font = Font(bold=True, size=16)
+        elif style == "h":
+            cell.font = Font(bold=True, size=12, color="8B1ECF")
+        elif style == "dim":
+            cell.font = Font(italic=True, color="666666")
+
+
+def _add_sheet(wb: Workbook, name: str) -> Worksheet:
+    ws = wb.create_sheet(name)
+    cols = SHEETS[name]
+    for i, c in enumerate(cols, start=1):
+        letter = get_column_letter(i)
+        head = ws.cell(row=1, column=i, value=c.header)
+        head.font = _HEAD
+        head.fill = (
+            _FILL_ZEN if c.kind == "zen_id" else (_FILL_REQUIRED if c.required else _FILL_HEAD)
+        )
+        head.alignment = _WRAP
+        note = ws.cell(row=2, column=i, value=c.note)
+        note.font, note.fill, note.alignment = _NOTE, _FILL_NOTE, _WRAP
+        if c.required:
+            head.comment = Comment("Required", "Zixi Control Console")
+        ws.column_dimensions[letter].width = c.width
+        rng = f"{letter}{FIRST_ROW}:{letter}{MAX_ROWS}"
+        if c.choices:
+            dv = DataValidation(
+                type="list",
+                formula1=c.choices,
+                allow_blank=True,
+                showErrorMessage=c.strict,
+                errorTitle=c.header,
+                error="Pick a value from the list.",
+            )
+            dv.add(rng)
+            ws.add_data_validation(dv)
+        elif c.kind in ("int", "zen_id"):
+            dv = DataValidation(
+                type="whole",
+                operator="greaterThanOrEqual",
+                formula1="0",
+                allow_blank=True,
+                showErrorMessage=True,
+                errorTitle=c.header,
+                error="A whole number.",
+            )
+            dv.add(rng)
+            ws.add_data_validation(dv)
+        elif c.kind == "number":
+            dv = DataValidation(
+                type="decimal",
+                operator="greaterThanOrEqual",
+                formula1="0",
+                allow_blank=True,
+                showErrorMessage=True,
+                errorTitle=c.header,
+                error="A number.",
+            )
+            dv.add(rng)
+            ws.add_data_validation(dv)
+        if c.kind in ("text", "secret"):
+            for r in range(FIRST_ROW, FIRST_ROW + 200):
+                ws.cell(row=r, column=i).number_format = "@"
+    ws.row_dimensions[2].height = 42
+    ws.freeze_panes = f"{'B' if name == 'Paths' else 'A'}{FIRST_ROW}"
+    ws.auto_filter.ref = f"A1:{get_column_letter(len(cols))}1"
+    return ws
+
+
+def _fill(ws: Worksheet, name: str, rows: list[dict[str, Any]]) -> None:
+    cols = SHEETS[name]
+    for r, row in enumerate(rows, start=FIRST_ROW):
+        for i, c in enumerate(cols, start=1):
+            value = row.get(c.key)
+            if value is None or value == "":
+                continue
+            cell = ws.cell(row=r, column=i, value=value)
+            if c.kind == "zen_id":
+                cell.fill = _FILL_READONLY
+
+
+def build(
+    sheets: dict[str, list[dict[str, Any]]] | None = None,
+    *,
+    title: str = "",
+    skipped: list[str] | None = None,
+) -> bytes:
+    """The workbook as .xlsx bytes, with rows for any sheet named in `sheets`."""
+    wb = Workbook()
+    _add_guide(wb)
+    if title:
+        wb["Guide"]["A2"] = f"{title}. {wb['Guide']['A2'].value}"
+    for name in SHEETS:
+        ws = _add_sheet(wb, name)
+        _fill(ws, name, (sheets or {}).get(name, []))
+    if skipped:
+        ws = wb.create_sheet("Not exported")
+        ws.column_dimensions["A"].width = 100
+        head = ws.cell(row=1, column=1, value="Objects this format can't hold yet")
+        head.font, head.fill = _HEAD, _FILL_HEAD
+        for r, line in enumerate(skipped, start=2):
+            ws.cell(row=r, column=1, value=line)
+    _add_lists(wb)
+    wb.active = 1 if sheets else 0
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def template() -> bytes:
+    return build()
+
+
+EXAMPLE: dict[str, list[dict[str, Any]]] = {
+    "Clusters": [
+        {"name": "EAST-INGEST", "type": "AWS", "region": "us-east-1"},
+        {"name": "PLANT-INGEST", "type": "On-prem", "notes": "Backup plant"},
+    ],
+    "Broadcasters": [
+        {
+            "cluster": "PLANT-INGEST",
+            "name": "PLANT-BX-01",
+            "public_ip": "203.0.113.10",
+            "private_ip": "10.20.0.10",
+        },
+    ],
+    "Defaults": [
+        {
+            "cluster": "EAST-INGEST",
+            "tags": "customer, east",
+            "source_mode": SOURCE_LISTENER,
+            "source_broadcaster": "Prefer primary",
+            "source_latency": 1000,
+            "source_max_bitrate": 25,
+            "channel_broadcaster": "Any",
+            "target_mode": TARGET_LISTENER,
+            "target_latency": 1000,
+            "target_encryption": "aes256",
+            "reassignment_protection": "Yes",
+        },
+        {
+            "cluster": "PLANT-INGEST",
+            "tags": "customer, plant",
+            "source_mode": SOURCE_LISTENER,
+            "source_broadcaster": "PLANT-BX-01",
+            "source_latency": 500,
+            "source_max_bitrate": 25,
+            "target_mode": TARGET_CALLER,
+            "target_latency": 500,
+            "target_encryption": "aes256",
+        },
+    ],
+    "Paths": [
+        *[
+            {
+                "path": f"east_{n:03}",
+                "cluster": "EAST-INGEST",
+                "source": f"EAST-SRC-{n:03}",
+                "source_port": 40000 + 5 * n,
+                "channel": f"EAST-SRC-{n:03}",
+                "target": f"EAST-OUT-{n:03}",
+                "target_port": 40000 + 5 * n,
+            }
+            for n in (1, 2, 3)
+        ],
+        {
+            "path": "east_004",
+            "cluster": "EAST-INGEST",
+            "source": "EAST-SRC-004",
+            "source_mode": SOURCE_CALLER,
+            "source_host": "198.51.100.7",
+            "source_port": 9001,
+            "channel": "EAST-SRC-004",
+            "target": "EAST-OUT-004",
+            "target_port": 40020,
+            "notes": "Pulled from the venue's encoder",
+        },
+        {
+            "path": "plant_001",
+            "cluster": "PLANT-INGEST",
+            "source": "PLANT-SRC-001",
+            "source_port": 41005,
+            "channel": "PLANT-SRC-001",
+            "target": "PLANT-OUT-001",
+            "target_host": "receiver.example.net",
+            "target_port": 41005,
+        },
+    ],
+}
+
+
+def example() -> bytes:
+    return build(EXAMPLE, title="Example with made-up names")
+
+
+# ---- export ----------------------------------------------------------------------------
+
+
+def _rows(reply: Any) -> list[dict[str, Any]]:
+    if isinstance(reply, dict):
+        reply = next((v for v in reply.values() if isinstance(v, list)), [])
+    return [r for r in reply or [] if isinstance(r, dict)] if isinstance(reply, list) else []
+
+
+def _names(rows: list[dict[str, Any]]) -> dict[int, str]:
+    return {r["id"]: str(r.get("name") or f"#{r['id']}") for r in rows if r.get("id") is not None}
+
+
+def _yes_no(value: Any) -> str | None:
+    if value is None:
+        return None
+    return "Yes" if value in (True, 1, "1", "true", "True") else "No"
+
+
+def _primary_source_id(channel: dict[str, Any]) -> int | None:
+    sources = [s for s in channel.get("sources") or [] if isinstance(s, dict)]
+    primary = next((s for s in sources if s.get("primary")), sources[0] if sources else None)
+    if primary and primary.get("source_id") is not None:
+        return primary["source_id"]
+    return channel.get("source_id")
+
+
+def _tag_names(row: dict[str, Any]) -> str:
+    tags = row.get("resourceTags") or row.get("resource_tags") or []
+    return ", ".join(sorted(str(t.get("name")) for t in tags if isinstance(t, dict)))
+
+
+@dataclass
+class Export:
+    sheets: dict[str, list[dict[str, Any]]]
+    skipped: list[str]  # objects that aren't SRT paths, as "kind name: why"
+
+    @property
+    def paths(self) -> int:
+        return len(self.sheets["Paths"])
+
+
+def _most_common(values: list[Any]) -> Any:
+    values = [v for v in values if v not in (None, "")]
+    return Counter(values).most_common(1)[0][0] if values else None
+
+
+def export_rows(
+    sources: list[dict[str, Any]],
+    channel_groups: dict[str, list[dict[str, Any]]],
+    targets: dict[str, list[dict[str, Any]]],
+    lookups: dict[str, list[dict[str, Any]]],
+) -> Export:
+    """Shape an account's objects as workbook sheets.
+
+    `channel_groups` and `targets` are keyed by ZEN's list keys (`delivery`
+    holds pass-through channels; `srt` SRT targets). `lookups` holds the
+    /clusters, /broadcasters and /events/profiles replies as rows.
+    """
+    channels = channel_groups.get("delivery", [])
+    clusters = lookups.get("clusters", [])
+    broadcasters = lookups.get("broadcasters", [])
+    cluster_names = _names(clusters)
+    bx_names = _names(broadcasters)
+    profile_names = _names(lookups.get("event_profiles", []))
+    by_source = {s["id"]: s for s in sources if s.get("id") is not None}
+    by_channel = {c["id"]: c for c in channels if c.get("id") is not None}
+
+    paths: list[dict[str, Any]] = []
+    skipped: list[str] = []
+    used_sources: set[int] = set()
+    used_channels: set[int] = set()
+    full: list[dict[str, Any]] = []  # every path value, before defaults are taken out
+
+    for list_key, rows in targets.items():
+        for t in rows:
+            name = t.get("name") or f"#{t.get('id')}"
+            if list_key != "srt":
+                skipped.append(f"Target {name}: {list_key} targets aren't paths yet")
+                continue
+            ch = by_channel.get(t.get("passthrough_channel_id"))
+            if ch is None:
+                skipped.append(f"Target {name}: not on a pass-through channel")
+                continue
+            src = by_source.get(_primary_source_id(ch))
+            if src is None or str(src.get("type") or src.get("protocol")) != "srt":
+                kind = (src or {}).get("type") or "no"
+                skipped.append(f"Target {name}: its channel has {kind} source, not SRT")
+                continue
+            used_sources.add(src["id"])
+            used_channels.add(ch["id"])
+            listener = src.get("srt_mode") == "push"
+            cluster = cluster_names.get(
+                src.get("broadcaster_cluster_id"), f"#{src.get('broadcaster_cluster_id')}"
+            )
+            bx = src.get("target_broadcaster_id")
+            bx_label = next(
+                (k for k, v in SOURCE_BROADCASTER_CHOICES.items() if v == bx),
+                bx_names.get(bx, f"#{bx}" if bx is not None else None),
+            )
+            pull = t.get("pull_mode") in (True, 1, "1")
+            max_bitrate = src.get("max_bitrate")
+            notes = []
+            if ch.get("broadcaster_cluster_id") not in (None, src.get("broadcaster_cluster_id")):
+                notes.append(
+                    "channel on cluster "
+                    + cluster_names.get(
+                        ch["broadcaster_cluster_id"], f"#{ch['broadcaster_cluster_id']}"
+                    )
+                )
+            full.append(
+                {
+                    "path": name,
+                    "cluster": cluster,
+                    "source": src.get("name"),
+                    "source_mode": SOURCE_LISTENER if listener else SOURCE_CALLER,
+                    "source_port": src.get("listening_port")
+                    if listener
+                    else src.get("remote_port"),
+                    "source_host": None if listener else src.get("remote_host"),
+                    "source_broadcaster": bx_label,
+                    "source_latency": src.get("latency"),
+                    "source_max_bitrate": round(max_bitrate / 1e6, 3) if max_bitrate else None,
+                    "channel": ch.get("name"),
+                    "channel_broadcaster": next(
+                        (
+                            k
+                            for k, v in CHANNEL_BROADCASTER_CHOICES.items()
+                            if v == ch.get("target_broadcaster_id")
+                        ),
+                        None,
+                    ),
+                    "target": name,
+                    "target_mode": TARGET_LISTENER if pull else TARGET_CALLER,
+                    "target_host": None if pull else t.get("host"),
+                    "target_port": t.get("port"),
+                    "target_stream_id": None if pull else t.get("srt_stream_id"),
+                    "target_latency": t.get("latency"),
+                    "target_encryption": t.get("encryption") or "none",
+                    "tags": _tag_names(src),
+                    "alerting_profile": profile_names.get(t.get("alerting_profile_id")),
+                    "reassignment_protection": _yes_no(t.get("reassignment_protection")),
+                    "termination_protection": _yes_no(t.get("termination_protection")),
+                    "enabled": _yes_no(t.get("is_enabled")),
+                    "notes": "; ".join(notes) or None,
+                    "source_id": src["id"],
+                    "channel_id": ch["id"],
+                    "target_id": t.get("id"),
+                }
+            )
+
+    # Defaults: each cluster's most common value; paths keep only what differs.
+    defaults: list[dict[str, Any]] = []
+    per_cluster: dict[str, list[dict[str, Any]]] = {}
+    for p in full:
+        per_cluster.setdefault(p["cluster"], []).append(p)
+    default_keys = [c.key for c in SHEETS["Defaults"] if c.key != "cluster"]
+    for cluster, items in sorted(per_cluster.items()):
+        d = {"cluster": cluster}
+        for key in default_keys:
+            d[key] = _most_common([p.get(key) for p in items])
+        defaults.append(d)
+        for p in items:
+            row = {c.key: p.get(c.key) for c in SHEETS["Paths"]}
+            for key in DEFAULTED:
+                if row.get(key) == d.get(key):
+                    row[key] = None
+            for key in (
+                "tags",
+                "alerting_profile",
+                "reassignment_protection",
+                "termination_protection",
+                "enabled",
+                "channel_broadcaster",
+            ):
+                if p.get(key) not in (None, d.get(key)):
+                    extra = f"{SHEETS_HEADER[key]}: {p[key]}"
+                    row["notes"] = f"{row['notes']}; {extra}" if row.get("notes") else extra
+            paths.append(row)
+    paths.sort(key=lambda r: (r["cluster"], str(r["path"])))
+
+    for s in sources:
+        if s.get("id") not in used_sources:
+            skipped.append(f"Source {s.get('name')}: not the source of an SRT path")
+    for c in channels:
+        if c.get("id") not in used_channels:
+            skipped.append(f"Channel {c.get('name')}: no SRT target on it")
+    for key, rows in channel_groups.items():
+        if key != "delivery":
+            skipped.extend(
+                f"Channel {c.get('name')}: {key} channels aren't paths yet" for c in rows
+            )
+
+    cluster_rows = [
+        {
+            "name": c.get("name"),
+            "type": None,
+            "region": c.get("region") or None,
+            "id": c.get("id"),
+        }
+        for c in sorted(clusters, key=lambda c: str(c.get("name")))
+    ]
+    bx_rows = [
+        {
+            "cluster": cluster_names.get(b.get("broadcaster_cluster_id")),
+            "name": b.get("name"),
+            "public_ip": b.get("public_ip") or b.get("streaming_ip") or None,
+            "private_ip": b.get("private_ip") or None,
+            "id": b.get("id"),
+        }
+        for b in sorted(broadcasters, key=lambda b: str(b.get("name")))
+    ]
+    return Export(
+        sheets={
+            "Paths": paths,
+            "Defaults": defaults,
+            "Clusters": cluster_rows,
+            "Broadcasters": bx_rows,
+        },
+        skipped=skipped,
+    )
+
+
+SHEETS_HEADER = {c.key: c.header for c in SHEETS["Defaults"]}
+
+
+def export_account(client: Any, label: str) -> tuple[bytes, Export]:
+    """Read an account from ZEN Master and build its workbook. Raises ZenAPIError."""
+    from app.zen.forms import LOOKUP_PATHS
+
+    lookups = {}
+    for key in ("clusters", "broadcasters", "event_profiles"):
+        try:
+            lookups[key] = _rows(client.get(LOOKUP_PATHS[key]))
+        except Exception:  # noqa: BLE001 - ids show as #123 instead of names
+            lookups[key] = []
+    result = export_rows(
+        client.list_sources(), client.list_channels(), client.list_targets(), lookups
+    )
+    stamp = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    data = build(result.sheets, title=f"Export of {label}, {stamp}", skipped=result.skipped)
+    return data, result
