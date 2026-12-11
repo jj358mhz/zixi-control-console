@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import io
 import zipfile
-from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -780,7 +779,7 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
     seen_path: dict[str, int] = {}
     seen: dict[str, dict[str, tuple[int, dict, Step]]] = {"source": {}, "channel": {}}
     seen_target: dict[str, int] = {}
-    listen_ports: dict[tuple[str, str, int], list[str]] = defaultdict(list)
+    listeners: list[_Listener] = []
     paths: list[PathPlan] = []
 
     for row in parsed.rows["Paths"]:
@@ -893,13 +892,25 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
             )
         seen_target.setdefault(eff["target"], row.number)
         if "source" not in shared and SOURCE_MODES[eff["source_mode"]] == "push":
-            listen_ports[(eff["cluster"], "source", eff["source_port"])].append(eff["source"])
-        if TARGET_MODES[eff["target_mode"]]:
-            listen_ports[(eff["cluster"], "target", eff["target_port"])].append(eff["target"])
+            bx = src.body.get("target_broadcaster_id")
+            listeners.append(
+                _Listener(
+                    "source",
+                    eff["source"],
+                    eff["cluster"],
+                    bx if isinstance(bx, int) and bx > 0 else None,
+                    eff["source_port"],
+                    src,
+                )
+            )
+        if TARGET_MODES[eff["target_mode"]] and tg.action != ERROR:
+            listeners.append(
+                _Listener("target", eff["target"], eff["cluster"], None, eff["target_port"], tg)
+            )
         plan.steps = [src, ch, tg]
         errs.extend(step_errs)
 
-    _check_ports(paths, listen_ports, zen, res)
+    _check_ports(listeners, zen, res)
     named = {
         "source": set(seen["source"]),
         "channel": set(seen["channel"]),
@@ -927,37 +938,110 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
     return Plan(account, paths, problems, not_in_sheet)
 
 
-def _check_ports(
-    paths: list[PathPlan],
-    ports: dict[tuple[str, str, int], list[str]],
-    zen: ZenState,
-    res: _Resolver,
-) -> None:
-    """Two listeners on one port in one cluster can't both work."""
-    in_sheet = {(s.kind, s.name) for p in paths for s in p.steps}
-    taken: dict[tuple[str, str, int], list[str]] = defaultdict(list)
+@dataclass
+class _Listener:
+    kind: str  # source or target
+    name: str
+    cluster: str | None
+    broadcaster: int | None  # a source's named broadcaster
+    port: int | None
+    step: Step | None = None  # None: already in ZEN and not in the sheet
+
+
+def _check_ports(listeners: list[_Listener], zen: ZenState, res: _Resolver) -> None:
+    """Listener port clashes.
+
+    A Listener source listens on its named broadcaster, so two on one
+    broadcaster can't share a port. A Listener target listens wherever its
+    channel runs, which can be any broadcaster in the cluster, so targets
+    need ports unique across the cluster. A source and a target on the same
+    port in one cluster clash only if they land on the same broadcaster, so
+    that is a warning, not an error.
+    """
+    in_sheet = {(item.kind, item.name) for item in listeners}
+    existing: list[_Listener] = []
     for s in zen.sources:
-        if s.get("srt_mode") == "push" and ("source", str(s.get("name"))) not in in_sheet:
-            cl = res.cluster_names.get(s.get("broadcaster_cluster_id"))
-            if cl and s.get("listening_port"):
-                taken[(cl, "source", s["listening_port"])].append(str(s.get("name")))
+        if s.get("srt_mode") != "push" or ("source", str(s.get("name"))) in in_sheet:
+            continue
+        bx = s.get("target_broadcaster_id")
+        existing.append(
+            _Listener(
+                "source",
+                str(s.get("name")),
+                res.cluster_names.get(s.get("broadcaster_cluster_id")),
+                bx if isinstance(bx, int) and bx > 0 else None,
+                s.get("listening_port"),
+            )
+        )
     ch_cluster = {
         c.get("id"): res.cluster_names.get(c.get("broadcaster_cluster_id"))
         for c in zen.channel_groups.get("delivery", [])
     }
     for t in zen.target_groups.get("srt", []):
-        if _bool(t.get("pull_mode")) and ("target", str(t.get("name"))) not in in_sheet:
-            cl = ch_cluster.get(t.get("passthrough_channel_id"))
-            if cl and t.get("port"):
-                taken[(cl, "target", t["port"])].append(str(t.get("name")))
-    steps = {(s.kind, s.name): s for p in paths for s in p.steps if s.shared_with is None}
-    for key, names in ports.items():
-        cluster, kind, port = key
-        if len(names) > 1 or taken.get(key):
-            for n in names:
-                others = [o for o in names + taken.get(key, []) if o != n]
-                if (kind, n) in steps and others:
-                    steps[(kind, n)].fail(
-                        f"{kind} listening port {port} on {cluster} is also used by "
-                        + ", ".join(sorted(set(others)))
-                    )
+        if not _bool(t.get("pull_mode")) or ("target", str(t.get("name"))) in in_sheet:
+            continue
+        existing.append(
+            _Listener(
+                "target",
+                str(t.get("name")),
+                ch_cluster.get(t.get("passthrough_channel_id")),
+                None,
+                t.get("port"),
+            )
+        )
+    everyone = [x for x in listeners + existing if x.port and x.cluster]
+
+    def bx_name(i: int) -> str:
+        return res.bx_names.get(i, f"#{i}")
+
+    for item in listeners:
+        if item.step is None or not item.port:
+            continue
+        if item.kind == "source":
+            if item.broadcaster is None:
+                continue
+            others = [
+                x.name
+                for x in everyone
+                if x is not item
+                and x.kind == "source"
+                and x.broadcaster == item.broadcaster
+                and x.port == item.port
+            ]
+            if others:
+                item.step.fail(
+                    f"listening port {item.port} on broadcaster {bx_name(item.broadcaster)} is "
+                    "also used by " + ", ".join(sorted(set(others)))
+                )
+        else:
+            others = [
+                x.name
+                for x in everyone
+                if x is not item
+                and x.kind == "target"
+                and x.cluster == item.cluster
+                and x.port == item.port
+            ]
+            if others:
+                item.step.fail(
+                    f"listening port {item.port} in cluster {item.cluster} is also used by "
+                    + ", ".join(sorted(set(others)))
+                )
+                continue
+            sources = [
+                x
+                for x in everyone
+                if x.kind == "source" and x.cluster == item.cluster and x.port == item.port
+            ]
+            if sources:
+                where = sorted(
+                    {
+                        f"{x.name}" + (f" on {bx_name(x.broadcaster)}" if x.broadcaster else "")
+                        for x in sources
+                    }
+                )
+                item.step.messages.append(
+                    f"Warning: source {', '.join(where)} also listens on port {item.port}. "
+                    "If this target's channel runs on that broadcaster, one of them can't "
+                    "use the port."
+                )

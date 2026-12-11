@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.26] - 2026-12-11
+
+### 🐛 Fixed
+- **Workbook plan: listener port checks follow broadcasters, not
+  clusters.** A cluster with several broadcasters no longer gets false
+  port clashes.
+  - **Listener sources** listen on their named broadcaster, so a port
+    only has to be unique on that broadcaster.
+  - **Listener targets** listen wherever their channel runs, which can be
+    any broadcaster in the cluster, so their ports stay unique across the
+    cluster.
+  - **A source and a target on the same port in one cluster** now get a
+    **warning** instead of an error. They clash only if the channel runs
+    on the source's broadcaster.
+  - Caller sources and targets hold no listening port and are never
+    checked.
+
 ## [0.0.25] - 2026-12-11
 
 ### ✨ Added
@@ -425,7 +442,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deploy to the Utility Pi** on push to `main` and on version tags.
 
 
-[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.25...HEAD
+[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.26...HEAD
+[0.0.26]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.25...v0.0.26
 [0.0.25]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.24...v0.0.25
 [0.0.24]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.23...v0.0.24
 [0.0.23]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.22...v0.0.23
