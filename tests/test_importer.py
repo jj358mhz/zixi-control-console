@@ -305,7 +305,7 @@ def test_paths_may_share_a_source_and_channel_when_they_agree():
 def test_listener_port_clashes():
     p = plan(book([path(1), path(2, source_port=40001)]))
     assert all(x.steps[0].action == imp.ERROR for x in p.paths)
-    assert "port 40001 on east is also used by SRC-" in p.paths[0].steps[0].messages[0]
+    assert "port 40001 on broadcaster bx-5 is also used by SRC-" in p.paths[0].steps[0].messages[0]
     # A listener already in ZEN on that port, not in the sheet.
     state = zen_state(sources=[zen_source(5, "existing", listening_port=40001)])
     p2 = plan(book([path(1)]), state)
@@ -489,3 +489,70 @@ def test_template_has_the_paths_tags_column_after_encryption():
     assert keys.index("tags") == keys.index("target_encryption") + 1
     # The columns before it keep their letters (A..S), so existing formulas still line up.
     assert keys[:3] == ["path", "cluster", "source"] and keys.index("target_passphrase") == 15
+
+
+# ---- listener ports per broadcaster (v0.0.26) --------------------------------------------
+
+TWO_BX = [
+    {"id": 20885, "name": "bx-5", "broadcaster_cluster_id": 4328},
+    {"id": 20886, "name": "bx-6", "broadcaster_cluster_id": 4328},
+]
+
+
+def test_sources_on_different_broadcasters_may_share_a_port():
+    state = zen_state()
+    state.broadcasters = TWO_BX
+    p = plan(book([path(1), path(2, source_port=40001, source_broadcaster="bx-6")]), state)
+    assert all(x.steps[0].action == imp.CREATE for x in p.paths), [
+        x.steps[0].messages for x in p.paths
+    ]
+
+
+def test_targets_need_unique_ports_across_the_cluster():
+    state = zen_state()
+    state.broadcasters = TWO_BX
+    p = plan(book([path(1), path(2, source_broadcaster="bx-6", target_port=45001)]), state)
+    tgts = [x.steps[2] for x in p.paths]
+    assert all(t.action == imp.ERROR for t in tgts)
+    assert "port 45001 in cluster east is also used by OUT-" in tgts[0].messages[0]
+    # Another cluster may reuse it.
+    west = {**DEFAULTS, "cluster": "west", "source_broadcaster": "bx-west"}
+    state.broadcasters = [*TWO_BX, {"id": 30000, "name": "bx-west", "broadcaster_cluster_id": 99}]
+    p2 = plan(book([path(1), path(2, cluster="west", target_port=45001)], [DEFAULTS, west]), state)
+    assert all(x.steps[2].action == imp.CREATE for x in p2.paths)
+
+
+def test_existing_zen_target_on_the_port_clashes():
+    state = zen_state(
+        channels=[zen_channel(10, "other-ch", 9)],
+        targets=[zen_target(100, "live-out", 10, port=45001)],
+    )
+    (p,) = plan(book([path(1)]), state).paths
+    assert p.steps[2].action == imp.ERROR and "also used by live-out" in p.steps[2].messages[0]
+
+
+def test_source_and_target_on_one_port_is_a_warning():
+    (p,) = plan(book([path(1, target_port=40001)])).paths
+    src, _, tg = p.steps
+    assert src.action == imp.CREATE and tg.action == imp.CREATE and p.action == imp.CREATE
+    assert tg.messages[0].startswith("Warning: source SRC-1 on bx-5 also listens on port 40001")
+
+
+def test_caller_sources_and_targets_hold_no_listening_port():
+    p = plan(
+        book(
+            [
+                path(1),
+                path(
+                    2,
+                    source_mode=C_SRC,
+                    source_host="10.0.0.1",
+                    source_port=40001,
+                    target_mode=C_TGT,
+                    target_host="rx",
+                    target_port=45001,
+                ),
+            ]
+        )
+    )
+    assert all(a == imp.CREATE for x in p.paths for a in actions(x))
