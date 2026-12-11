@@ -238,7 +238,10 @@ def test_export_notes_per_path_differences():
         },
     )
     c = res.sheets["Paths"][2]
-    assert "Access tags: other" in c["notes"] and "Reassignment protection: Yes" in c["notes"]
+    # Differing tags get the path's own column; other differences go in Notes.
+    assert c["tags"] == "other" and "Access tags" not in c["notes"]
+    assert "Reassignment protection: Yes" in c["notes"]
+    assert res.sheets["Paths"][0]["tags"] is None  # same as the cluster's
 
 
 # ---- pages ----------------------------------------------------------------------------

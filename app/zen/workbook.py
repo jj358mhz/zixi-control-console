@@ -240,6 +240,13 @@ SHEETS: dict[str, list[Column]] = {
             "Blank: the cluster's default.",
             choices="Encryptions",
         ),
+        Column(
+            "tags",
+            "Access tags",
+            "Tag names, comma-separated. Replaces the cluster's tags for this path's "
+            "source, channel and target. Blank: the cluster's tags.",
+            width=22,
+        ),
         Column("notes", "Notes", "Free text; the console ignores it.", width=30),
         Column(
             "source_id", "ZEN source ID", "Filled by export. Don't edit.", kind="zen_id", width=12
@@ -286,6 +293,7 @@ DEFAULTED = [
     "target_mode",
     "target_latency",
     "target_encryption",
+    "tags",
 ]
 
 # ---- styling ---------------------------------------------------------------------
@@ -541,6 +549,7 @@ EXAMPLE: dict[str, list[dict[str, Any]]] = {
         {
             "path": "east_004",
             "cluster": "EAST-INGEST",
+            "tags": "customer, east, venue",
             "source": "EAST-SRC-004",
             "source_mode": SOURCE_CALLER,
             "source_host": "198.51.100.7",
@@ -736,7 +745,6 @@ def export_rows(
                 if row.get(key) == d.get(key):
                     row[key] = None
             for key in (
-                "tags",
                 "alerting_profile",
                 "reassignment_protection",
                 "termination_protection",

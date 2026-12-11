@@ -443,3 +443,49 @@ def test_plan_is_admin_only(client, account, make_user):
     make_user("op@example.com", "operator-pass-1", accounts=[account])
     login(client, "op@example.com", "operator-pass-1")
     assert upload(client, account, book([path(1)])).status_code == 403
+
+
+# ---- per-path tags (v0.0.25) ---------------------------------------------------------
+
+
+def test_path_tags_replace_the_clusters():
+    p = plan(book([path(1, tags="other"), path(2), path(3, tags="wma, other")]))
+    by = {x.path: x for x in p.paths}
+    assert [s.body["resource_tag_ids"] for s in by["p1"].steps] == [[2], [2], [2]]
+    assert by["p2"].steps[0].body["resource_tag_ids"] == [1]
+    assert by["p3"].steps[2].body["resource_tag_ids"] == [1, 2]
+
+
+def test_unknown_path_tag_is_an_error_on_its_row():
+    (only,) = plan(book([path(1, tags="wma, ghost")])).paths
+    assert only.action == imp.ERROR and "Access tag “ghost” isn't in ZEN" in only.errors
+    (blank,) = plan(book([path(1, tags=" , ")])).paths
+    assert "Access tags has no tag names" in blank.errors
+
+
+def test_path_tags_show_as_an_update():
+    state = zen_state(
+        sources=[zen_source(1, "SRC-1")],
+        channels=[zen_channel(10, "SRC-1", 1)],
+        targets=[zen_target(100, "OUT-1", 10)],
+    )
+    (p,) = plan(book([path(1, tags="other")]), state).paths
+    assert actions(p) == ["update"] * 3
+    assert all(
+        ("Access tags", "wma", "other") in [(c.field, c.old, c.new) for c in s.changes]
+        for s in p.steps
+    )
+
+
+def test_shared_source_rows_must_agree_on_tags():
+    p = plan(
+        book([path(1), path(2, source="SRC-1", channel="SRC-1", source_port=40001, tags="other")])
+    )
+    assert "with different tags" in " ".join(p.paths[0].errors)
+
+
+def test_template_has_the_paths_tags_column_after_encryption():
+    keys = [c.key for c in wbk.SHEETS["Paths"]]
+    assert keys.index("tags") == keys.index("target_encryption") + 1
+    # The columns before it keep their letters (A..S), so existing formulas still line up.
+    assert keys[:3] == ["path", "cluster", "source"] and keys.index("target_passphrase") == 15
