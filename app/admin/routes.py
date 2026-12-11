@@ -23,7 +23,7 @@ from app.admin.forms import UserAccountsForm, UserForm, ZenAccountForm
 from app.auth.passwords import hash_password
 from app.crypto import decrypt, encrypt, mask
 from app.models import AdminEvent, AuditEvent, User, ZenAccount, db
-from app.zen import workbook
+from app.zen import importer, workbook
 from app.zen.client import ZenAPIError
 from app.zen.sync import client_for, sync_account
 
@@ -411,3 +411,43 @@ def workbook_export(account_id: int):
     slug = re.sub(r"[^A-Za-z0-9_-]+", "-", account.label).strip("-") or "account"
     day = datetime.now(UTC).strftime("%Y-%m-%d")
     return _xlsx(data, f"zixi-{slug}-{day}.xlsx")
+
+
+@bp.route("/workbook/plan", methods=["POST"])
+@admin_required
+def workbook_plan():
+    """Plan an uploaded workbook against an account. Writes nothing to ZEN."""
+    account = _account_or_404(request.form.get("account_id", type=int) or 0)
+    upload = request.files.get("workbook")
+    if upload is None or not upload.filename:
+        flash("Choose a workbook to upload.", "error")
+        return redirect(url_for("admin.workbook_page"))
+    data = upload.read(importer.MAX_UPLOAD_BYTES + 1)
+    try:
+        parsed = importer.read_workbook(data)
+    except importer.WorkbookError as e:
+        flash(f"{upload.filename}: {e}", "error")
+        return redirect(url_for("admin.workbook_page"))
+    try:
+        zen = importer.read_zen(client_for(account))
+    except ZenAPIError as e:
+        flash(f"Couldn't read {account.label} from ZEN Master: {e}", "error")
+        return redirect(url_for("admin.workbook_page"))
+    plan = importer.make_plan(parsed, zen, account.label)
+    counts = plan.path_counts()
+    record(
+        "zen_account",
+        "plan",
+        f"Planned workbook {upload.filename[:80]} against {account.label}: "
+        + ", ".join(f"{n} {a}" for a, n in counts.items() if n),
+        target=account.label,
+    )
+    db.session.commit()
+    return render_template(
+        "admin/workbook_plan.html",
+        plan=plan,
+        account=account,
+        filename=upload.filename,
+        counts=plan.counts(),
+        path_counts=counts,
+    )

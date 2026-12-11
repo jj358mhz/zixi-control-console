@@ -6,9 +6,31 @@
 <p class="workbook__lead">
     An Excel workbook that describes ZEN objects: one row per signal path
     (SRT source → pass-through channel → SRT target), with shared settings
-    per cluster. Format version {{ format_version }}. Importing it comes in a
-    later release (<a href="https://github.com/jj358mhz/zixi-control-console/issues/32" target="_blank" rel="noopener">#32</a>).
+    per cluster. Format version {{ format_version }}. Planning an upload is
+    here; applying it comes in a later release
+    (<a href="https://github.com/jj358mhz/zixi-control-console/issues/32" target="_blank" rel="noopener">#32</a>).
 </p>
+
+<section class="card workbook__upload">
+    <h2>Plan a workbook</h2>
+    <p class="muted">Upload a filled-in workbook to see what it would create or change in an account. <strong>Nothing is sent to ZEN Master.</strong> Only the Defaults and Paths sheets are planned for now.</p>
+    {% if accounts %}
+    <form method="post" action="{{ url_for('admin.workbook_plan') }}" enctype="multipart/form-data" class="workbook__form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="field">
+            <span class="field__label">Account</span>
+            <select name="account_id" class="input">
+                {% for a in accounts %}<option value="{{ a.id }}">{{ a.label }}</option>{% endfor %}
+            </select>
+        </label>
+        <label class="field">
+            <span class="field__label">Workbook (.xlsx, up to 10 MB)</span>
+            <input type="file" name="workbook" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="input" required>
+        </label>
+        <button type="submit" class="button button--primary">Plan</button>
+    </form>
+    {% else %}<p class="muted">Add a ZEN account first.</p>{% endif %}
+</section>
 
 <div class="workbook__cards">
     <section class="card workbook__card">

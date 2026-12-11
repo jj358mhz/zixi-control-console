@@ -78,7 +78,9 @@ HTMX, SQLite, no build step.
   → SRT target) and shared settings per cluster, with dropdowns for both SRT
   modes, required columns marked and a note on every column. Download it
   empty, as a filled-in example, or as an export of an account (never with
-  passphrases). Importing it is next
+  passphrases). Upload a filled-in workbook to **plan** it against an
+  account: create, update (old → new), unchanged or can't-do for every
+  object, with nothing sent to ZEN. Applying a plan is next
   ([#32](https://github.com/jj358mhz/zixi-control-console/issues/32)).
 - 🧪 **Dry-run mode**: a toggle that skips the API call but still writes an
   audit event.
@@ -273,6 +275,6 @@ Release notes use the CHANGELOG section's headings (🚀 Added, 💄 Changed, �
 
 ## 🛣️ Next up
 
-- Import the workbook: plan, then apply
+- Apply a workbook plan
   ([#32](https://github.com/jj358mhz/zixi-control-console/issues/32))
 - Live events, clusters and broadcasters

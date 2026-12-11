@@ -6,6 +6,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.24] - 2026-12-10
+
+### ✨ Added
+- **Plan a workbook** (ZEN Accounts → Workbook → *Plan a workbook*). Upload
+  a filled-in workbook, pick an account, and see what it would do, with
+  **nothing sent to ZEN Master**:
+  - Every path shows its source, channel and target as **Create**,
+    **Update** (each changed setting, old → new), **Unchanged** or
+    **Can't do**, with the reason. A summary counts paths and objects, and
+    filters show one kind of result at a time.
+  - Rows match ZEN objects by name. A blank cell keeps ZEN's value, and
+    passphrases are never shown: a different one is reported only as
+    "new value".
+  - Checks include:
+    - required cells, and values Excel mangled (e.g. `40005.0` is read as
+      40005)
+    - each cluster's Defaults row, and that the clusters, tags,
+      broadcasters and alerting profiles exist in ZEN
+    - SRT mode rules: a Caller needs a host, a Listener source needs a
+      named broadcaster, encryption needs a passphrase
+    - repeated Path IDs and target names
+    - two listeners on one port in a cluster, in the sheet or already in ZEN
+    - a name already used by another kind of object
+    - a target whose reassignment protection would stop the move
+  - Several paths may share one source and channel if their rows agree.
+  - Objects in ZEN that the workbook doesn't mention are listed and left
+    alone.
+  - The workbook's own sheets can sit in a bigger workbook, in any column
+    order and with or without the notes row. Formulas need saved values
+    (open and save in Excel).
+  - Each plan is recorded in the admin audit log. Uploads are capped at
+    10 MB and 5,000 paths, and read with `defusedxml`.
+
 ## [0.0.23] - 2026-12-10
 
 ### ✨ Added
@@ -378,7 +411,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deploy to the Utility Pi** on push to `main` and on version tags.
 
 
-[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.23...HEAD
+[Unreleased]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.24...HEAD
+[0.0.24]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.23...v0.0.24
 [0.0.23]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.22...v0.0.23
 [0.0.22]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.21...v0.0.22
 [0.0.21]: https://github.com/jj358mhz/zixi-control-console/compare/v0.0.20...v0.0.21
