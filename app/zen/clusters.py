@@ -103,7 +103,7 @@ class Cluster:
     id: int
     name: str
     status: str
-    where: str  # "AWS · us-east-1", "On-prem / manual"
+    where: str  # "AWS · us-east-1", "Manual"
     input_limit: int | None
     output_limit: int | None
     broadcasters: list[Broadcaster] = field(default_factory=list)
@@ -145,7 +145,7 @@ def _where(c: dict[str, Any]) -> str:
     ):
         if c.get(key):
             return f"{label} · {c['region']}" if c.get("region") else label
-    return f"Cloud · {c['region']}" if c.get("region") else "On-prem / manual"
+    return f"Cloud · {c['region']}" if c.get("region") else "Manual"
 
 
 def _broadcaster(b: dict[str, Any]) -> Broadcaster:

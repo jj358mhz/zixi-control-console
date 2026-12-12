@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.33] - 2026-12-11
+
+### 🔧 Changed
+- **Clusters page:** a cluster that ZEN Master didn't launch in a cloud
+  account is labelled **Manual** instead of "On-prem / manual". Manual
+  clusters can run anywhere, including on EC2.
+
 ## [0.0.32] - 2026-12-11
 
 ### ✨ Added
