@@ -743,15 +743,19 @@ def _plan_target(
     pull = TARGET_MODES.get(eff.get("target_mode"), True)
     if not pull and not eff.get("target_host"):
         errs.append("a Caller target needs Target host")
+    encryption = eff.get("target_encryption") or "none"
     body: dict[str, Any] = {
         "name": eff["target"],
         "pull_mode": pull,
         "port": eff.get("target_port"),
         "latency": eff.get("target_latency"),
-        "encryption": eff.get("target_encryption") or "none",
         "resource_tag_ids": eff.get("tag_ids"),
         "passthrough_channel_id": channel_step.zen_id,
     }
+    # ZEN Master takes only aes128/aes192/aes256; an unencrypted target leaves it out
+    # (a live create with "none" was refused: invalid_enum_value).
+    if encryption != "none":
+        body["encryption"] = encryption
     if not pull:
         body["host"] = eff.get("target_host")
         if eff.get("target_stream_id"):
@@ -767,7 +771,7 @@ def _plan_target(
     ):
         if value is not None:
             body[key] = value
-    if body["encryption"] != "none" and not eff.get("target_passphrase") and current is None:
+    if encryption != "none" and not eff.get("target_passphrase") and current is None:
         errs.append("encryption needs a Target passphrase")
     step.body = body
     if current is None:
@@ -786,7 +790,13 @@ def _plan_target(
         _cmp(step, "Host", current.get("host"), body["host"])
         _cmp(step, "Stream ID", current.get("srt_stream_id"), body.get("srt_stream_id"))
     _cmp(step, "Latency (ms)", current.get("latency"), body["latency"])
-    _cmp(step, "Encryption", current.get("encryption") or "none", body["encryption"])
+    old_encryption = current.get("encryption") or "none"
+    _cmp(step, "Encryption", old_encryption, encryption)
+    if old_encryption != "none" and encryption == "none":
+        step.fail(
+            "ZEN Master's API can't turn a target's encryption off; do that in ZEN Master, "
+            f"or set Target encryption to {old_encryption}"
+        )
     _cmp(
         step,
         "PID mapping profile",
