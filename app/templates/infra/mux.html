@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title_suffix %} — MUX{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>MUX</h1>
+        <p class="muted page-header__sub">What's inside a source's transport stream: its programs and PIDs, as
+            the broadcaster sees them now. Use it to tell an MPTS from an SPTS and to find the program
+            number and PIDs for a PID mapping profile.</p>
+    </div>
+    <div class="page-header__controls">
+        <input type="search" class="input obj-filter-input" id="mux-filter" placeholder="Filter sources…"
+               aria-label="Filter sources">
+    </div>
+</div>
+
+<div id="mux-panel" class="mux-panel"
+     {% if selected %}hx-get="{{ url_for('infra.mux_inspect', object_id=selected) }}" hx-trigger="load"{% endif %}>
+    {% if not selected %}<p class="muted">Pick a source below and choose <strong>Inspect</strong>.</p>{% endif %}
+</div>
+
+{% for account in accounts %}
+{% set items = by_account.get(account.id, []) %}
+<section class="account-section" id="section-{{ account.id }}">
+    <div class="account-section__header">
+        <h2 class="account-section__title">{{ account.label }}
+            <span class="account-section__count">({{ items|length }})</span></h2>
+    </div>
+    <div class="account-section__body">
+    {% if items %}
+    <table class="data-table mux-sources">
+        <thead><tr><th>Status</th><th>Source</th><th class="num">Bitrate</th><th></th></tr></thead>
+        <tbody>
+        {% for s in items %}
+        <tr data-mux-row data-search="{{ s.search_text }}">
+            <td><span class="badge badge--status badge--status--{{ s.status }}">{{ status_labels[s.status] }}</span></td>
+            <td><a href="{{ url_for('objects.detail', object_id=s.id) }}">{{ s.name }}</a>
+                <div class="obj-name__meta">{{ s.subtype_label }} · #{{ s.zen_id }}</div></td>
+            <td class="num">{{ s.live_bitrate|bps if s.live_bitrate else '—' }}</td>
+            <td><button type="button" class="btn-ghost"
+                        hx-get="{{ url_for('infra.mux_inspect', object_id=s.id) }}"
+                        hx-target="#mux-panel" hx-push-url="{{ url_for('infra.mux_index', source=s.id) }}"
+                        onclick="document.getElementById('mux-panel').scrollIntoView({behavior: 'smooth'})">Inspect</button></td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p class="muted section-empty">No sources in this account.</p>
+    {% endif %}
+    </div>
+</section>
+{% else %}
+<p class="muted">No ZEN accounts yet.</p>
+{% endfor %}
+
+<script>
+    document.getElementById("mux-filter").addEventListener("input", function (e) {
+        var q = e.target.value.trim().toLowerCase();
+        document.querySelectorAll("[data-mux-row]").forEach(function (row) {
+            row.hidden = q !== "" && row.dataset.search.indexOf(q) === -1;
+        });
+    });
+</script>
+{% endblock %}
