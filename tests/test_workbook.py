@@ -357,3 +357,22 @@ def test_export_writes_udp_sources_and_unattached_sources():
     # Blank on a path means "the cluster's default", so the two modes split that way.
     assert modes | {d["source_mode"]} == {None, wbk.SOURCE_UDP, wbk.SOURCE_RTP}
     assert res.skipped == []
+
+
+def test_cluster_types_match_zen_and_export_fills_them():
+    assert wbk.CLUSTER_TYPES == ["AWS", "GCP", "Azure", "Linode", "Manual"]
+    res = wbk.export_rows(
+        [],
+        {"delivery": []},
+        {},
+        {
+            "clusters": [
+                {"id": 1, "name": "east", "aws_account_id": 3, "region": "us-east-1"},
+                {"id": 2, "name": "ops", "region": ""},
+            ]
+        },
+    )
+    assert [(c["name"], c["type"]) for c in res.sheets["Clusters"]] == [
+        ("east", "AWS"),
+        ("ops", "Manual"),
+    ]

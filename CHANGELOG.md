@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.34] - 2026-12-11
+
+### 🔧 Changed
+- **Workbook, Clusters sheet:** the **Type** choices are ZEN Master's own
+  cluster kinds: **AWS, GCP, Azure, Linode** (ZEN launches the
+  broadcasters in that cloud account) or **Manual** (you run them,
+  on-prem or on your own cloud machines). This replaces AWS / On-prem and
+  matches the console's Clusters page.
+- **Export** now fills in each cluster's Type from ZEN, where it used to
+  leave it blank.
+
 ## [0.0.33] - 2026-12-11
 
 ### 🔧 Changed

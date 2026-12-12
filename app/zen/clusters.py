@@ -18,7 +18,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.zen.workbook import IP_MODES, source_family
+from app.zen.workbook import IP_MODES, cluster_type, source_family
 
 CACHE_SECONDS = 60
 _CACHE: dict[int, tuple[ClusterPage, float]] = {}
@@ -137,15 +137,8 @@ class ClusterPage:
 
 
 def _where(c: dict[str, Any]) -> str:
-    for key, label in (
-        ("aws_account_id", "AWS"),
-        ("gcp_account_id", "GCP"),
-        ("azure_account_id", "Azure"),
-        ("linode_account_id", "Linode"),
-    ):
-        if c.get(key):
-            return f"{label} · {c['region']}" if c.get("region") else label
-    return f"Cloud · {c['region']}" if c.get("region") else "Manual"
+    kind = cluster_type(c)
+    return f"{kind} · {c['region']}" if kind != "Manual" and c.get("region") else kind
 
 
 def _broadcaster(b: dict[str, Any]) -> Broadcaster:
