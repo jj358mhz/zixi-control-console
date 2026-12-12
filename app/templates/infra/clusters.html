@@ -70,25 +70,34 @@
         </header>
 
         <table class="data-table cl-bx">
-            <thead><tr><th>Broadcaster</th><th>Status</th><th>Role</th><th>Public IP</th><th>Private IP</th>
-                <th class="num">CPU</th><th class="num">RAM</th><th class="num">Inputs</th><th class="num">Outputs</th><th class="num">Ports</th></tr></thead>
+            <thead><tr><th>Broadcaster</th><th>Status</th><th>Role</th><th>IP<span class="th-zixi">public · private</span></th>
+                <th class="num">CPU</th><th class="num">RAM</th><th class="num">Disk</th>
+                <th class="num">In · Out</th><th class="num">Inputs · Outputs</th>
+                <th>Version<span class="th-zixi">uptime</span></th><th class="num">Ports</th></tr></thead>
             <tbody>
             {% for b in c.broadcasters %}
             <tr>
-                <td><strong>{{ b.name }}</strong>{% if b.state %}<div class="obj-name__meta">{{ b.state }}</div>{% endif %}
-                    {% if current_user.is_admin and b.state != hidden_state %}<a class="cl-raw" href="{{ url_for('infra.broadcaster_raw', account_id=account.id, bx_id=b.id) }}" title="ZEN Master's raw reply for this broadcaster, secrets masked">Raw</a>{% endif %}</td>
+                <td title="{{ b.location or '' }}{% if b.hostname %}{{ ' · ' if b.location else '' }}{{ b.hostname }}{% endif %}">
+                    <strong>{{ b.name }}</strong>{% if b.state %}<div class="obj-name__meta">{{ b.state }}</div>{% endif %}
+                    <div class="cl-links">
+                        {% if b.link %}<a href="{{ b.link }}" target="_blank" rel="noopener noreferrer" title="Open in ZEN Master">ZEN ↗</a>{% endif %}
+                        {% if current_user.is_admin and b.state != hidden_state %}<a href="{{ url_for('infra.broadcaster_raw', account_id=account.id, bx_id=b.id) }}" title="ZEN Master's raw reply for this broadcaster, secrets masked">Raw</a>{% endif %}
+                    </div>
+                </td>
                 <td>{{ status(b.status) }}</td>
                 <td>{{ 'Backup' if b.backup else 'Primary' }}{% if b.maintenance %} <span class="badge badge--muted">Maintenance</span>{% endif %}{% if not b.enabled %} <span class="badge badge--muted">Disabled</span>{% endif %}</td>
-                <td class="mono">{{ b.public_ip or '—' }}</td>
-                <td class="mono">{{ b.private_ip or '—' }}</td>
+                <td class="mono">{{ b.public_ip or '—' }}<div class="obj-name__meta mono">{{ b.private_ip or '—' }}</div></td>
                 <td class="num">{{ '%.0f%%'|format(b.cpu) if b.cpu is not none else '—' }}</td>
                 <td class="num">{{ '%.0f%%'|format(b.ram) if b.ram is not none else '—' }}</td>
-                <td class="num">{{ b.inputs if b.inputs is not none else '—' }}</td>
-                <td class="num">{{ b.outputs if b.outputs is not none else '—' }}</td>
+                <td class="num{% if b.disk is not none and b.disk >= 90 %} text-error{% endif %}">{{ '%.0f%%'|format(b.disk) if b.disk is not none else '—' }}</td>
+                <td class="num">{{ b.in_bps|bps if b.in_bps is not none else '—' }}<div class="obj-name__meta">{{ b.out_bps|bps if b.out_bps is not none else '—' }}</div></td>
+                <td class="num">{{ b.inputs if b.inputs is not none else '—' }} · {{ b.outputs if b.outputs is not none else '—' }}</td>
+                <td>{{ b.version or '—' }}{% if b.agentz %} <span class="badge badge--muted" title="AgentZ installed">AgentZ</span>{% endif %}
+                    <div class="obj-name__meta">{{ ('up ' ~ (b.up_seconds|duration)) if b.up_seconds else '—' }}</div></td>
                 <td class="num">{{ b.ports|length }}</td>
             </tr>
             {% else %}
-            <tr><td colspan="10" class="muted">No broadcasters in this cluster.</td></tr>
+            <tr><td colspan="11" class="muted">No broadcasters in this cluster.</td></tr>
             {% endfor %}
             </tbody>
         </table>

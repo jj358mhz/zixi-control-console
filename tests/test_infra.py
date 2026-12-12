@@ -305,3 +305,75 @@ def test_broadcaster_raw_view_is_admin_only(client, account, make_user):
     make_user("op@example.com", "operator-pass-1", accounts=[account])
     login(client, "op@example.com", "operator-pass-1")
     assert client.get(f"/clusters/{account.id}/broadcasters/70/raw").status_code == 403
+
+
+# ---- live broadcaster fields (v0.0.36) --------------------------------------------------
+
+LIVE_BX = {
+    "id": 20885,
+    "name": "zixi005-mse",
+    "broadcaster_cluster_id": 7,
+    "generalStatus": "good",
+    "state": "active",
+    "private_ip": "10.7.49.83",
+    "object_link": "https://zen.example/clusters/x/broadcaster",
+    "hostname": "msi-ops.example",
+    "agentz_installed": 1,
+    "location": {
+        "ip": {"display_name": "Ashburn, Virginia, United States", "isp": "amazon.com Inc."}
+    },
+    "status": {
+        "ip": "54.158.82.172",
+        "cpu": 7.5,
+        "ram": 16.4,
+        "disk_space": 78.4,
+        "input_kbps": 32006,
+        "output_kbps": 185364,
+        "inputs": [{}] * 8,
+        "inputs_count": 8,
+        "outputs": [],
+        "outputs_count": 8,
+        "up_time_seconds": 12212210,
+        "about": {"version": "1.18.13.46943"},
+        "version": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl",
+        "license": {"lics": [{"name": "pro"}]},
+        "hostid": "5e64548d5f1b48",
+    },
+}
+
+
+def test_live_broadcaster_fields_are_read_from_where_zen_puts_them():
+    page = zc.build(CLUSTERS, [LIVE_BX], [], {"delivery": []}, {})
+    (b,) = next(c for c in page.clusters if c.name == "MXC").broadcasters
+    assert b.public_ip == "54.158.82.172" and b.private_ip == "10.7.49.83"
+    assert (b.inputs, b.outputs) == (8, 8)  # counts, not the empty outputs list
+    assert (b.disk, b.in_bps, b.out_bps) == (78.4, 32_006_000, 185_364_000)
+    assert b.version == "18.13.46943" and b.agentz is True and b.up_seconds == 12212210
+    assert b.location == "Ashburn, Virginia, United States · amazon.com Inc."
+    assert b.link.startswith("https://zen.example/")
+
+
+def test_clusters_page_shows_live_fields(admin_client, account, zen):
+    zen.lookups["/clusters"] = CLUSTERS
+    zen.lookups["/broadcasters"] = [LIVE_BX]
+    html = admin_client.get("/clusters?refresh=1").get_data(as_text=True)
+    for text in (
+        "54.158.82.172",
+        "78%",
+        "32.0 Mb/s",
+        "185 Mb/s",
+        "8 · 8",
+        "18.13.46943",
+        "AgentZ",
+        "Ashburn",
+        "https://zen.example/clusters/x/broadcaster",
+    ):
+        assert text in html, text
+
+
+def test_raw_view_masks_tokens_licence_and_host_id(admin_client, account, zen):
+    zen.lookups["/broadcasters"] = [LIVE_BX]
+    zen.lookups["/broadcasters/20885"] = LIVE_BX
+    html = admin_client.get(f"/clusters/{account.id}/broadcasters/20885/raw").get_data(as_text=True)
+    assert "eyJhbGci" not in html and "5e64548d5f1b48" not in html and '"pro"' not in html
+    assert "1.18.13.46943" in html and "54.158.82.172" in html
