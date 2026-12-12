@@ -14,6 +14,7 @@ anything.
 from __future__ import annotations
 
 import io
+import ipaddress
 import zipfile
 from dataclasses import dataclass, field
 from typing import Any
@@ -24,11 +25,14 @@ from app.zen.workbook import (
     CHANNEL_BROADCASTER_CHOICES,
     DEFAULTED,
     FIRST_ROW,
+    IP_MODES,
+    LISTENING_MODES,
     SHEETS,
     SOURCE_BROADCASTER_CHOICES,
     SOURCE_MODES,
     TARGET_MODES,
     Column,
+    source_family,
 )
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -477,37 +481,78 @@ def _cmp(step: Step, label: str, old: Any, new: Any, show=lambda v: v) -> None:
         )
 
 
+def _ip(value: Any) -> ipaddress.IPv4Address | None:
+    try:
+        return ipaddress.IPv4Address(str(value).strip())
+    except ValueError:
+        return None
+
+
 def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str]) -> Step:
     step = Step("source", eff["source"])
-    listener = SOURCE_MODES.get(eff.get("source_mode")) == "push"
+    mode = SOURCE_MODES.get(eff.get("source_mode"))
+    ip = mode in IP_MODES
+    listening = mode in LISTENING_MODES
+    label = {"push": "a Listener", "pull": "a Caller", "udp": "a UDP", "rtp": "an RTP"}[mode]
     bx = eff.get("source_broadcaster")
     bx_id = res.broadcaster(bx, eff.get("cluster_id"), errs) if bx else None
-    if listener and bx_id is not None and bx_id < 0:
-        errs.append("a Listener source needs a broadcaster's name, not a preference")
-    if listener and bx is None:
-        errs.append("a Listener source needs a broadcaster")
-    if not listener and bx is None:
+    if listening and bx_id is not None and bx_id < 0:
+        errs.append(f"{label} source needs a broadcaster's name, not a preference")
+    if listening and bx is None:
+        errs.append(f"{label} source needs a broadcaster")
+    if not listening and bx is None:
         bx_id = -1  # Prefer primary
-    if not listener and not eff.get("source_host"):
+    if mode == "pull" and not eff.get("source_host"):
         errs.append("a Caller source needs Source remote host")
+    if not ip and eff.get("source_latency") is None:
+        errs.append("an SRT source needs Source latency")
+    if ip and eff.get("source_passphrase"):
+        errs.append(f"{label} source has no passphrase; clear Source passphrase")
+    group = eff.get("source_multicast")
+    if group is not None:
+        addr = _ip(group)
+        if not ip:
+            errs.append("Source multicast group is for UDP and RTP sources")
+        elif addr is None or not addr.is_multicast:
+            errs.append(f"multicast group “{group}” isn't 224.0.0.0–239.255.255.255")
+    nic = eff.get("source_nic")
+    if nic is not None and _ip(nic) is None:
+        errs.append(f"Source input NIC “{nic}” isn't an IPv4 address")
+    if eff.get("source_fec") and mode != "rtp":
+        errs.append("Source FEC is for RTP sources")
+    pid_id = None
+    if eff.get("source_pid_mapping"):
+        pid_id = res.pid_ids.get(eff["source_pid_mapping"])
+        if pid_id is None:
+            errs.append(f"PID mapping profile “{eff['source_pid_mapping']}” isn't in ZEN")
+
     mbps = eff.get("source_max_bitrate")
     body: dict[str, Any] = {
         "name": eff["source"],
-        "protocol": "srt",
-        "srt_mode": "push" if listener else "pull",
+        "protocol": mode if ip else "srt",
         "broadcaster_cluster_id": eff.get("cluster_id"),
         "target_broadcaster_id": bx_id,
-        "latency": eff.get("source_latency"),
         "max_bitrate": int(round(mbps * 1_000_000)) if mbps is not None else None,
         "resource_tag_ids": eff.get("tag_ids"),
     }
-    if listener:
+    if ip:
         body["listening_port"] = eff.get("source_port")
+        if group is not None:
+            body["multicast_address"] = str(group).strip()
+        if mode == "rtp" and eff.get("source_fec") is not None:
+            body["use_fec"] = eff["source_fec"]
     else:
-        body["remote_host"] = eff.get("source_host")
-        body["remote_port"] = eff.get("source_port")
+        body["srt_mode"] = mode
+        body["latency"] = eff.get("source_latency")
+        if listening:
+            body["listening_port"] = eff.get("source_port")
+        else:
+            body["remote_host"] = eff.get("source_host")
+            body["remote_port"] = eff.get("source_port")
     for key, value in (
-        ("password", eff.get("source_passphrase")),
+        ("input_nic", str(nic).strip() if nic is not None else None),
+        ("pid_mapping_profile_id", pid_id),
+        ("password", None if ip else eff.get("source_passphrase")),
         ("alerting_profile_id", eff.get("profile_id")),
         ("is_enabled", eff.get("enabled")),
     ):
@@ -519,9 +564,15 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
 
     step.zen_id = current.get("id")
     step.action = UPDATE
-    kind = str(current.get("type") or current.get("protocol") or "")
-    if kind != "srt":
-        step.fail(f"a source with this name exists in ZEN as a {kind or 'non-SRT'} source")
+    family = source_family(current)
+    wanted = mode if ip else "srt"
+    if family != wanted:
+        have = family.upper() if family else str(current.get("type") or "different")
+        article = "an" if have[:1] in "AEIOSaeiou" else "a"  # an SRT, a UDP, a file
+        step.fail(
+            f"a source with this name exists in ZEN as {article} {have} source, not "
+            f"{wanted.upper()}; use another name, or remove the old source first"
+        )
         return step
     cl = res.cluster_names
     _cmp(
@@ -531,7 +582,7 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
         body["broadcaster_cluster_id"],
         lambda i: cl.get(i, f"#{i}"),
     )
-    if current.get("srt_mode") != body["srt_mode"]:
+    if not ip and current.get("srt_mode") != body["srt_mode"]:
         _cmp(
             step,
             "SRT mode",
@@ -551,7 +602,8 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
             or bxn.get(i, f"#{i}")
         ),
     )
-    _cmp(step, "Latency (ms)", current.get("latency"), body["latency"])
+    if not ip:
+        _cmp(step, "Latency (ms)", current.get("latency"), body["latency"])
     _cmp(
         step,
         "Max bitrate (Mb/s)",
@@ -559,11 +611,33 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
         body["max_bitrate"],
         lambda b: f"{b / 1e6:g}",
     )
-    if listener:
+    if "listening_port" in body:
         _cmp(step, "Listening port", current.get("listening_port"), body["listening_port"])
     else:
         _cmp(step, "Remote host", current.get("remote_host"), body["remote_host"])
         _cmp(step, "Remote port", current.get("remote_port"), body["remote_port"])
+    _cmp(
+        step,
+        "Multicast group",
+        current.get("multicast_address") or None,
+        body.get("multicast_address"),
+    )
+    _cmp(step, "Input NIC", current.get("input_nic") or None, body.get("input_nic"))
+    if "use_fec" in body:
+        _cmp(
+            step,
+            "FEC",
+            _bool(current.get("use_fec")) or False,
+            body["use_fec"],
+            lambda b: "Yes" if b else "No",
+        )
+    _cmp(
+        step,
+        "PID mapping profile",
+        current.get("pid_mapping_profile_id"),
+        body.get("pid_mapping_profile_id"),
+        lambda i: res.pid_names.get(i, f"#{i}"),
+    )
     if body["resource_tag_ids"] is not None and set(body["resource_tag_ids"]) != _tag_ids(current):
         step.changes.append(
             Change(
@@ -769,6 +843,10 @@ _SHARED_KEYS = {
         "source_latency",
         "source_max_bitrate",
         "source_passphrase",
+        "source_multicast",
+        "source_nic",
+        "source_fec",
+        "source_pid_mapping",
         "tags",
     ],
     "channel": ["cluster", "source", "channel_broadcaster", "tags"],
@@ -811,6 +889,15 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
         for c in SHEETS["Paths"]:
             if c.required and v.get(c.key) is None:
                 errs.append(f"{c.header} is required")
+        # Channel and target come together; with neither, the row is a source only.
+        has_target = v.get("channel") is not None and v.get("target") is not None
+        if (v.get("channel") is None) != (v.get("target") is None):
+            errs.append(
+                "Channel name and Target name go together: fill both, or leave both blank "
+                "for a source-only row"
+            )
+        elif has_target and v.get("target_port") is None:
+            errs.append("Target port is required")
         if v.get("path"):
             if v["path"] in seen_path:
                 errs.append(f"Path ID repeats row {seen_path[v['path']]}")
@@ -820,7 +907,7 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
             errs.append(f"cluster “{v['cluster']}” has no Defaults row")
         elif d and d.get("broken"):
             errs.append(f"cluster “{v['cluster']}”'s Defaults row has errors (see above)")
-        if any(v.get(k) is None for k in ("source", "channel", "target")) or d is None:
+        if v.get("source") is None or d is None or errs:
             continue
 
         eff = dict(v)
@@ -843,11 +930,13 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
         ):
             eff[key] = d.get(key)
         for key, allowed in (("source_mode", SOURCE_MODES), ("target_mode", TARGET_MODES)):
+            if key == "target_mode" and not has_target:
+                continue
             if eff.get(key) not in allowed:
                 errs.append(f"{key.replace('_', ' ')} “{eff.get(key)}” isn't one of the choices")
         if eff.get("target_encryption") not in (None, "none", "aes128", "aes192", "aes256"):
             errs.append(f"target encryption “{eff['target_encryption']}” isn't one of the choices")
-        if eff.get("target_pid_mapping"):
+        if eff.get("target_pid_mapping") and has_target:
             eff["pid_profile_id"] = res.pid_ids.get(eff["target_pid_mapping"])
             if eff["pid_profile_id"] is None:
                 errs.append(f"PID mapping profile “{eff['target_pid_mapping']}” isn't in ZEN")
@@ -860,7 +949,7 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
         # Source and channel: several rows may share one, if they agree.
         step_errs: list[str] = []
         shared: dict[str, Step] = {}
-        for kind in ("source", "channel"):
+        for kind in ("source", "channel") if has_target else ("source",):
             name = eff[kind]
             prior = seen[kind].get(name)
             if prior:
@@ -887,6 +976,24 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
         else:
             src = src_real = _plan_source(eff, sources.get(eff["source"]), res, step_errs)
             seen["source"][eff["source"]] = (row.number, eff, src)
+        source_mode = SOURCE_MODES[eff["source_mode"]]
+        if "source" not in shared and source_mode in LISTENING_MODES:
+            bx = src.body.get("target_broadcaster_id")
+            listeners.append(
+                _Listener(
+                    "source",
+                    eff["source"],
+                    eff["cluster"],
+                    bx if isinstance(bx, int) and bx > 0 else None,
+                    eff["source_port"],
+                    src,
+                    src.body.get("multicast_address"),
+                )
+            )
+        if not has_target:
+            plan.steps = [src]
+            errs.extend(step_errs)
+            continue
         if "channel" in shared:
             ch = Step(
                 "channel",
@@ -916,18 +1023,6 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
                 eff, targets.get(eff["target"]), ch_real, channels_by_id, res, step_errs
             )
         seen_target.setdefault(eff["target"], row.number)
-        if "source" not in shared and SOURCE_MODES[eff["source_mode"]] == "push":
-            bx = src.body.get("target_broadcaster_id")
-            listeners.append(
-                _Listener(
-                    "source",
-                    eff["source"],
-                    eff["cluster"],
-                    bx if isinstance(bx, int) and bx > 0 else None,
-                    eff["source_port"],
-                    src,
-                )
-            )
         if TARGET_MODES[eff["target_mode"]] and tg.action != ERROR:
             listeners.append(
                 _Listener("target", eff["target"], eff["cluster"], None, eff["target_port"], tg)
@@ -945,7 +1040,7 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
         [
             ("source", str(s.get("name")), s.get("id"))
             for s in zen.sources
-            if str(s.get("type")) == "srt" and str(s.get("name")) not in named["source"]
+            if source_family(s) and str(s.get("name")) not in named["source"]
         ]
         + [
             ("channel", str(c.get("name")), c.get("id"))
@@ -971,13 +1066,15 @@ class _Listener:
     broadcaster: int | None  # a source's named broadcaster
     port: int | None
     step: Step | None = None  # None: already in ZEN and not in the sheet
+    group: str | None = None  # a UDP/RTP source's multicast group; None: unicast
 
 
 def _check_ports(listeners: list[_Listener], zen: ZenState, res: _Resolver) -> None:
     """Listener port clashes.
 
-    A Listener source listens on its named broadcaster, so two on one
-    broadcaster can't share a port. A Listener target listens wherever its
+    A Listener, UDP or RTP source listens on its named broadcaster, so two
+    on one broadcaster can't share a port, unless they're on different
+    multicast groups. A Listener target listens wherever its
     channel runs, which can be any broadcaster in the cluster, so targets
     need ports unique across the cluster. A source and a target on the same
     port in one cluster clash only if they land on the same broadcaster, so
@@ -986,7 +1083,9 @@ def _check_ports(listeners: list[_Listener], zen: ZenState, res: _Resolver) -> N
     in_sheet = {(item.kind, item.name) for item in listeners}
     existing: list[_Listener] = []
     for s in zen.sources:
-        if s.get("srt_mode") != "push" or ("source", str(s.get("name"))) in in_sheet:
+        family = source_family(s)
+        listens = family in IP_MODES or (family == "srt" and s.get("srt_mode") == "push")
+        if not listens or ("source", str(s.get("name"))) in in_sheet:
             continue
         bx = s.get("target_broadcaster_id")
         existing.append(
@@ -996,6 +1095,7 @@ def _check_ports(listeners: list[_Listener], zen: ZenState, res: _Resolver) -> N
                 res.cluster_names.get(s.get("broadcaster_cluster_id")),
                 bx if isinstance(bx, int) and bx > 0 else None,
                 s.get("listening_port"),
+                group=(s.get("multicast_address") or None) if family in IP_MODES else None,
             )
         )
     ch_cluster = {
@@ -1032,6 +1132,7 @@ def _check_ports(listeners: list[_Listener], zen: ZenState, res: _Resolver) -> N
                 and x.kind == "source"
                 and x.broadcaster == item.broadcaster
                 and x.port == item.port
+                and x.group == item.group
             ]
             if others:
                 item.step.fail(
@@ -1056,7 +1157,10 @@ def _check_ports(listeners: list[_Listener], zen: ZenState, res: _Resolver) -> N
             sources = [
                 x
                 for x in everyone
-                if x.kind == "source" and x.cluster == item.cluster and x.port == item.port
+                if x.kind == "source"
+                and x.cluster == item.cluster
+                and x.port == item.port
+                and x.group is None
             ]
             if sources:
                 where = sorted(

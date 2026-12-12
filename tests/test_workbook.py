@@ -67,7 +67,12 @@ def test_both_srt_modes_offered_for_sources_and_targets():
         ]
         for c in range(3, 3 + len(wbk.LISTS))
     }
-    assert values["SourceModes"] == [wbk.SOURCE_LISTENER, wbk.SOURCE_CALLER]
+    assert values["SourceModes"] == [
+        wbk.SOURCE_LISTENER,
+        wbk.SOURCE_CALLER,
+        wbk.SOURCE_UDP,
+        wbk.SOURCE_RTP,
+    ]
     assert values["TargetModes"] == [wbk.TARGET_LISTENER, wbk.TARGET_CALLER]
 
 
@@ -211,14 +216,17 @@ def test_export_lists_what_isnt_a_path():
         },
         {},
     )
-    assert [p["target"] for p in res.sheets["Paths"]] == ["ok"]
-    assert res.sheets["Paths"][0]["cluster"] == "#4328"  # no cluster list: shown by id
+    # A source on no path is a source-only row (a router input).
+    by_path = {p["path"]: p for p in res.sheets["Paths"]}
+    assert set(by_path) == {"ok", "lonely"}
+    assert by_path["lonely"]["target"] is None and by_path["lonely"]["source_id"] == 3
+    assert by_path["ok"]["cluster"] == "#4328"  # no cluster list: shown by id
     joined = "\n".join(res.skipped)
     for words in (
         "Target yt: rtmp targets",
         "Target unassigned: not on a pass-through channel",
         "Target from-file: its channel has file source",
-        "Source lonely: not the source of an SRT path",
+        "Source file-1: file sources aren't paths yet",
         "Channel empty: no SRT target",
         "Channel abr: adaptive channels",
     ):
@@ -310,3 +318,41 @@ def test_export_writes_pid_profile_and_scte35_pid():
     assert a["target_pid_mapping"] is None and a["target_scte35_pid"] is None
     assert b["target_scte35_pid"] == 500
     assert c["target_pid_mapping"] == "#9"  # not in the list: shown by id
+
+
+def test_export_writes_udp_sources_and_unattached_sources():
+    res = wbk.export_rows(
+        [
+            src(
+                1,
+                "ird-1",
+                type="udp",
+                protocol="udp",
+                srt_mode=None,
+                latency=None,
+                listening_port=5000,
+                multicast_address="239.1.1.17",
+                input_nic="10.0.0.5",
+                pid_mapping_profile_id=3,
+            ),
+            src(2, "ird-2", type="rtp", protocol="rtp", srt_mode=None, use_fec=1),
+        ],
+        {"delivery": [chan(10, "slce-1", 1)]},
+        {"srt": [tgt(100, "slce-1", 10)]},
+        {
+            "clusters": CLUSTERS,
+            "broadcasters": BROADCASTERS,
+            "pid_mapping_profiles": [{"id": 3, "name": "Program 1"}],
+        },
+    )
+    by = {p["path"]: p for p in res.sheets["Paths"]}
+    assert by["slce-1"]["source"] == "ird-1" and by["slce-1"]["source_port"] == 5000
+    assert by["slce-1"]["source_multicast"] == "239.1.1.17"
+    assert by["slce-1"]["source_nic"] == "10.0.0.5"
+    assert by["slce-1"]["source_pid_mapping"] == "Program 1"
+    assert by["ird-2"]["target"] is None and by["ird-2"]["source_fec"] == "Yes"
+    modes = {by["slce-1"]["source_mode"], by["ird-2"]["source_mode"]}
+    (d,) = res.sheets["Defaults"]
+    # Blank on a path means "the cluster's default", so the two modes split that way.
+    assert modes | {d["source_mode"]} == {None, wbk.SOURCE_UDP, wbk.SOURCE_RTP}
+    assert res.skipped == []
