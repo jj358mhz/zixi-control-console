@@ -6,6 +6,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.35] - 2026-12-11
+
+### ✨ Added
+- **Clusters page: Raw view per broadcaster** (admins). A **Raw** link
+  under each broadcaster's name shows ZEN Master's replies as they come:
+  its row from `GET /broadcasters`, and `GET /broadcasters/{id}`.
+  - Use it to see which fields the live replies carry. ZEN's own page
+    shows disk, bitrates, uptime, version and a public IP that the API spec
+    doesn't document.
+  - Secrets are masked.
+
+### 🔒 Security
+- Masking also covers `activation_key`, `auth_param` and `*credentials*`
+  fields, which appear in cluster and broadcaster records. This applies
+  in raw views and audit snippets.
+
 ## [0.0.34] - 2026-12-11
 
 ### 🔧 Changed

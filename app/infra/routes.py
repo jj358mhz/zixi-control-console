@@ -3,15 +3,19 @@ a source's transport stream (MUX inspect)."""
 
 from __future__ import annotations
 
+import json
+
 from flask import Blueprint, abort, render_template, request
 from flask_login import current_user, login_required
 
-from app.models import ZenObject, db
+from app.admin.routes import admin_required
+from app.models import ZenAccount, ZenObject, db
 from app.objects.service import can_access, visible_accounts
 from app.zen import clusters as zc
 from app.zen import mux
 from app.zen.catalog import SOURCE
 from app.zen.client import ZenAPIError
+from app.zen.forms import masked_data
 from app.zen.sync import apply_row, client_for, sync_account
 
 bp = Blueprint("infra", __name__)
@@ -39,7 +43,50 @@ def clusters():
             sections.append((account, page, None))
         except ZenAPIError as e:
             sections.append((account, None, str(e)))
-    return render_template("infra/clusters.html", sections=sections, cache=zc.CACHE_SECONDS)
+    return render_template(
+        "infra/clusters.html", sections=sections, cache=zc.CACHE_SECONDS, hidden_state=zc.HIDDEN
+    )
+
+
+@bp.route("/clusters/<int:account_id>/broadcasters/<int:bx_id>/raw")
+@admin_required
+def broadcaster_raw(account_id: int, bx_id: int):
+    """A broadcaster exactly as ZEN Master returns it, from the list and on its own,
+    secrets masked: to see which fields the live replies carry."""
+    account = db.session.get(ZenAccount, account_id)
+    if account is None:
+        abort(404)
+    client = client_for(account)
+    replies: list[tuple[str, str, str | None]] = []  # (label, json text, error)
+    try:
+        rows = zc._rows(client.get("/broadcasters"))
+        row = next((r for r in rows if r.get("id") == bx_id), None)
+        text = json.dumps(masked_data(row), indent=2, sort_keys=True) if row else ""
+        replies.append(
+            (
+                "GET /broadcasters (its row in the list)",
+                text,
+                None
+                if row
+                else f"Broadcaster #{bx_id} isn't in the list for this account's API key.",
+            )
+        )
+    except ZenAPIError as e:
+        replies.append(("GET /broadcasters (its row in the list)", "", str(e)))
+    try:
+        one = client.get(f"/broadcasters/{bx_id}")
+        replies.append(
+            (
+                f"GET /broadcasters/{bx_id}",
+                json.dumps(masked_data(one), indent=2, sort_keys=True),
+                None,
+            )
+        )
+    except ZenAPIError as e:
+        replies.append((f"GET /broadcasters/{bx_id}", "", str(e)))
+    return render_template(
+        "infra/broadcaster_raw.html", account=account, bx_id=bx_id, replies=replies
+    )
 
 
 @bp.route("/mux")

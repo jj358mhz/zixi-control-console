@@ -75,7 +75,8 @@
             <tbody>
             {% for b in c.broadcasters %}
             <tr>
-                <td><strong>{{ b.name }}</strong>{% if b.state %}<div class="obj-name__meta">{{ b.state }}</div>{% endif %}</td>
+                <td><strong>{{ b.name }}</strong>{% if b.state %}<div class="obj-name__meta">{{ b.state }}</div>{% endif %}
+                    {% if current_user.is_admin and b.state != hidden_state %}<a class="cl-raw" href="{{ url_for('infra.broadcaster_raw', account_id=account.id, bx_id=b.id) }}" title="ZEN Master's raw reply for this broadcaster, secrets masked">Raw</a>{% endif %}</td>
                 <td>{{ status(b.status) }}</td>
                 <td>{{ 'Backup' if b.backup else 'Primary' }}{% if b.maintenance %} <span class="badge badge--muted">Maintenance</span>{% endif %}{% if not b.enabled %} <span class="badge badge--muted">Disabled</span>{% endif %}</td>
                 <td class="mono">{{ b.public_ip or '—' }}</td>
