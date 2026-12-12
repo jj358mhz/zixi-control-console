@@ -59,29 +59,53 @@ HTMX, SQLite, no build step.
   typed, and respects termination protection. All of it honours dry-run and
   goes in the audit log, with passwords masked in both the request and
   ZEN Master's reply.
-- 🎚️ **Router**: an X-Y router panel. Sources are the inputs and
-  pass-through channels the destinations, each labelled by its fixed outputs
-  (e.g. the SRT target feeding a CSL slicer). Pick a source to arm a preset,
-  then **Take**; takes on on-air destinations ask first. The channel status is
-  the tally. **Lock** a destination to stop takes; only whoever locked it or
-  an admin can unlock it. Channels with several sources are left to ZEN
-  Master. Takes are dry-run aware and audited, and the page refreshes every
-  30 s without dropping armed presets.
+- 🎚️ **Router**: an X-Y router panel, two ways round.
+  - **By channel:** sources are the inputs and pass-through channels the
+    destinations, each labelled by its fixed outputs. **Take** changes the
+    channel's source.
+  - **By target:** for one channel per feed. Feed channels are the inputs
+    and targets (e.g. slicers) the outputs. **Take** moves the target to
+    the feed's channel.
+  - In both, a preset arms the row, takes on on-air rows ask first, status
+    is the tally, and **Lock** stops takes (only whoever locked it or an
+    admin can unlock). Takes are dry-run aware and audited, and the page
+    refreshes every 30 s without dropping armed presets.
+- 🖧 **Clusters**: each broadcaster cluster with its broadcasters (status,
+  role, public and private IP, CPU, RAM, disk, in and out bitrate,
+  inputs and outputs, version, uptime), the listening ports in use per
+  broadcaster and across the cluster with clashes flagged, and its feeds
+  (channel → source → targets). Read from ZEN Master and kept for 60 s.
+  Admins get a masked **Raw** view of each broadcaster.
+- 🧬 **MUX**: inspect what's inside a source's transport stream now: SPTS or
+  MPTS, each program's number, name, PMT and PCR PIDs, and each PID's type,
+  details, bitrate and problems (scrambled PIDs flagged). For working out
+  PID mapping profiles. Needs TR 101 290 analysis on the source.
 - 📡 **SCTE-35**: source detail pages send a **Cue-out** (with an optional
   break duration and auto-return) or **Cue-in** as an immediate
   splice_insert, or a message you paste as Base64 or hex. Every message is
   checked (table ID, length, CRC-32) and confirmed before it goes into the
   live stream, honours dry-run, and is audited. The page also lists the
   SCTE-35 messages ZEN Master logged on the source in the last 6 hours.
-- 📗 **Commissioning workbook** (admins, ZEN Accounts → Workbook): an Excel
-  template with one row per signal path (SRT source → pass-through channel
-  → SRT target) and shared settings per cluster, with dropdowns for both SRT
-  modes, required columns marked and a note on every column. Download it
-  empty, as a filled-in example, or as an export of an account (never with
-  passphrases). Upload a filled-in workbook to **plan** it against an
-  account: create, update (old → new), unchanged or can't-do for every
-  object, with nothing sent to ZEN. Applying a plan is next
-  ([#32](https://github.com/jj358mhz/zixi-control-console/issues/32)).
+- 📗 **Commissioning workbook** (admins, ZEN Accounts → Workbook,
+  [#32](https://github.com/jj358mhz/zixi-control-console/issues/32)):
+  - **The format:** an Excel template where each row is a full path (source
+    → pass-through channel → SRT target), a source and its channel, or a
+    source alone. Sources can be SRT (Listener or Caller), UDP or RTP, with
+    multicast, input NIC, FEC and PID mapping columns. Cluster-wide
+    defaults sit on their own sheet, with dropdowns, required columns marked
+    and a note on every column.
+  - **Download** it empty, as a filled-in example, or as an export of an
+    account (never with passphrases).
+  - **Plan:** upload it to see create, update (old → new), unchanged or
+    can't-do for every object, with port clashes and unknown names caught.
+    Nothing is sent to ZEN.
+  - **Apply:** dry-run or apply the plan. It re-checks ZEN first, then
+    creates sources, channels and targets in dependency order in the
+    background, 4 at a time. It never deletes or clears a field, and a
+    failure skips only what depends on it. Re-running is safe, and every
+    request is audited with secrets masked. Afterwards you can download the
+    workbook with the new ZEN IDs filled in. The ZEN key's role needs
+    **Write on Broadcaster Cluster and Broadcaster** to create sources.
 - 🧪 **Dry-run mode**: a toggle that skips the API call but still writes an
   audit event.
 - 📜 **Two audit trails**: *Actions* records every enable, disable, mute and
@@ -145,7 +169,9 @@ gate (`slicer-tools` group), at **[zixi.telcomjj.com](https://zixi.telcomjj.com)
 | `zen_accounts`  | ZEN Master accounts: API base, encrypted API key, sync state  |
 | `user_accounts` | Many-to-many: which users work with which accounts            |
 | `zen_objects`   | Sources, channels and targets as last synced: status, alerts, links |
-| `route_locks`   | Router destinations locked against takes, and by whom         |
+| `route_locks`   | Router destinations (or by-target outputs) locked against takes |
+| `workbook_uploads` | Uploaded workbooks kept encrypted between Plan and Apply (24 h) |
+| `apply_runs`, `apply_items` | Each workbook apply or dry run, and what happened to each object |
 | `audit_events`  | Action history (per-user history + admin log)                 |
 | `admin_events`  | User / account CRUD and sync events                           |
 
@@ -275,6 +301,7 @@ Release notes use the CHANGELOG section's headings (🚀 Added, 💄 Changed, �
 
 ## 🛣️ Next up
 
-- Apply a workbook plan
+- Create manual clusters and broadcasters from the workbook
   ([#32](https://github.com/jj358mhz/zixi-control-console/issues/32))
-- Live events, clusters and broadcasters
+- Demux sources (one per program of an MPTS feed), if needed
+- Live events
