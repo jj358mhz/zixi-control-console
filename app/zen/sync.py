@@ -12,7 +12,7 @@ from flask import current_app
 from sqlalchemy.exc import IntegrityError
 
 from app.crypto import decrypt
-from app.models import ZenAccount, ZenObject, db
+from app.models import AuditEvent, ZenAccount, ZenObject, db
 from app.timefmt import as_utc, parse_iso
 from app.zen.catalog import (
     CHANNEL,
@@ -218,6 +218,29 @@ def fetch_rows(client: ZenClient) -> dict[str, list[tuple[str, dict[str, Any]]]]
     return out
 
 
+# ZEN Master keeps listing an object for a little while after it's deleted. A
+# sync in that window mustn't bring the console's copy back; after it, an
+# object ZEN still lists wasn't really deleted, and comes back.
+DELETE_GRACE_SECONDS = 300
+
+
+def _recently_deleted(objects: list[ZenObject]) -> set[int]:
+    """Console ids of inactive objects deleted from the console within the grace window."""
+    ids = [o.id for o in objects if not o.is_active and o.id is not None]
+    if not ids:
+        return set()
+    cutoff = datetime.now(UTC) - timedelta(seconds=DELETE_GRACE_SECONDS)
+    rows = db.session.query(AuditEvent.zen_object_id).filter(
+        AuditEvent.zen_object_id.in_(ids),
+        AuditEvent.action == "delete",
+        AuditEvent.dry_run.is_(False),
+        AuditEvent.status_code >= 200,
+        AuditEvent.status_code < 300,
+        AuditEvent.timestamp >= cutoff,
+    )
+    return {r[0] for r in rows}
+
+
 def sync_account(account: ZenAccount) -> SyncResult:
     """Fetch everything for one account and upsert it. Commits."""
     result = SyncResult(account=account.label)
@@ -235,6 +258,7 @@ def sync_account(account: ZenAccount) -> SyncResult:
         for o in db.session.query(ZenObject).filter_by(account_id=account.id)
     }
     seen: set[tuple[str, str, int]] = set()
+    just_deleted = _recently_deleted(list(existing.values()))
     for kind, rows in fetched.items():
         result.counts[kind] = len(rows)
         for subtype, row in rows:
@@ -246,6 +270,8 @@ def sync_account(account: ZenAccount) -> SyncResult:
                 continue
             seen.add(key)
             obj = existing.get(key)
+            if obj is not None and obj.id in just_deleted:
+                continue  # deleted moments ago; ZEN's list hasn't caught up
             if obj is None:
                 obj = ZenObject(account_id=account.id, kind=kind, subtype=subtype, zen_id=zen_id)
                 db.session.add(obj)
