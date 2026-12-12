@@ -6,6 +6,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.32] - 2026-12-11
+
+### ✨ Added
+- **Router → By target.** A second Router mode for one channel per feed,
+  as Zixi recommends. Each feed (source) has its own pass-through channel,
+  and targets such as slicers are the outputs.
+  - Pick a feed for an output and **Take**: the target moves to that
+    feed's channel (`PUT /targets/assignToChannel`). The feeds themselves
+    don't change.
+  - Works like the channel router: tally from the target's status, On air
+    shows the feed channel and its source, and the preset arms the Take
+    button. A take on an on-air output asks first. Dry-run mode, per-output
+    locks, a 30 s refresh and an audit entry per take are included.
+  - A filter box narrows the outputs, e.g. to `SLCE`.
+  - ZEN's refusals, such as reassignment protection, are shown on the row.
+- The Router page has **By channel / By target** tabs.
+
+### 🐛 Fixed
+- **Clusters page with a restricted API key.** When ZEN Master lists no
+  clusters or broadcasters for the key, but the account's sources and
+  channels use them, the page used to say "No clusters". It now shows them
+  by id (e.g. `#4328`) with their ports and feeds, and explains that the
+  key's role probably can't see clusters and broadcasters.
+
 ## [0.0.31] - 2026-12-11
 
 ### ✨ Added

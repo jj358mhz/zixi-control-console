@@ -255,3 +255,30 @@ def test_mux_inspect_is_limited_to_the_users_accounts(client, account, zen, make
     chan = db.session.query(ZenObject).filter_by(kind="channel").first()
     login(client)
     assert client.get(f"/mux/{chan.id}").status_code == 404
+
+
+def test_clusters_hidden_from_the_key_are_shown_by_id():
+    sources = [
+        srt(1, "ABC-IN", 40005, bx=999, cluster=4328),
+        srt(2, "B", 40005, bx=999, cluster=4328),
+    ]
+    channels = [
+        {"id": 10, "name": "ABC-CH", "broadcaster_cluster_id": 4328, "sources": [{"source_id": 1}]}
+    ]
+    page = zc.build([], [], sources, {"delivery": channels}, {"srt": []})
+    (c,) = page.clusters
+    assert page.hidden and c.hidden and c.name == "#4328"
+    (b,) = c.broadcasters
+    assert b.name == "#999" and [p.clash for p in b.ports] == [True, True]
+    assert c.feeds[0].channel.name == "ABC-CH"
+
+
+def test_clusters_page_explains_hidden_clusters(admin_client, account, zen):
+    zen.sources[0].update(
+        srt_mode="push",
+        listening_port=40005,
+        broadcaster_cluster_id=4328,
+        target_broadcaster_id=999,
+    )
+    html = admin_client.get("/clusters?refresh=1").get_data(as_text=True)
+    assert "#4328" in html and "didn't list some clusters" in html

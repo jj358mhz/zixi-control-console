@@ -47,8 +47,18 @@
     {% if error %}
         <div class="card"><p class="text-error">Couldn't read ZEN Master: {{ error }}</p></div>
     {% elif not page.clusters %}
-        <p class="muted section-empty">No clusters in this account.</p>
+        <p class="muted section-empty">ZEN Master lists no clusters for this account's API key, and no
+            source or channel uses one.</p>
     {% else %}
+    {% if page.hidden %}
+    <div class="card cl-hidden">
+        <p><strong>ZEN Master didn't list some clusters or broadcasters for this account's API key</strong>,
+            though its sources and channels use them. They're shown by id (e.g. #4328), without names,
+            status or load. Usually the key's role can't see clusters and broadcasters: in ZEN Master,
+            give the role access to them (or tag them with the role's tag). Ports and feeds below are
+            complete either way.</p>
+    </div>
+    {% endif %}
     {% for c in page.clusters %}
     <article class="card cl-card" id="cluster-{{ account.id }}-{{ c.id }}">
         <header class="cl-card__head">

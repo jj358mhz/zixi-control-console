@@ -1,0 +1,6 @@
+<nav class="tabs router-tabs">
+    <a class="tab{% if mode == 'channels' %} tab--active{% endif %}" href="{{ url_for('router.index') }}"
+       title="Destinations are channels; Take changes the channel's source">By channel</a>
+    <a class="tab{% if mode == 'targets' %} tab--active{% endif %}" href="{{ url_for('router.targets_index') }}"
+       title="Outputs are targets; Take moves the target to a feed's channel (one channel per feed)">By target</a>
+</nav>
