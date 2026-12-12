@@ -58,7 +58,15 @@ LISTENING_MODES = ("push", *IP_MODES)
 TARGET_MODES = {TARGET_LISTENER: True, TARGET_CALLER: False}  # pull_mode
 ENCRYPTIONS = ["none", "aes128", "aes192", "aes256"]
 YES_NO = ["Yes", "No"]
-CLUSTER_TYPES = ["AWS", "On-prem"]
+# How ZEN Master runs a cluster's broadcasters: launched in a cloud account,
+# or installed and run by you (on-prem or your own cloud machines).
+CLUSTER_TYPES = ["AWS", "GCP", "Azure", "Linode", "Manual"]
+_CLOUD_ACCOUNT_KEYS = (
+    ("aws_account_id", "AWS"),
+    ("gcp_account_id", "GCP"),
+    ("azure_account_id", "Azure"),
+    ("linode_account_id", "Linode"),
+)
 # A source's broadcaster: a broadcaster's name, or one of these.
 SOURCE_BROADCASTER_CHOICES = {
     "Prefer primary": -1,
@@ -327,12 +335,15 @@ SHEETS: dict[str, list[Column]] = {
         Column(
             "type",
             "Type",
-            "AWS (ZEN launches broadcasters) or On-prem.",
+            "AWS, GCP, Azure, Linode: ZEN launches the broadcasters in that cloud account. "
+            "Manual: you install and run them (on-prem or your own cloud machines).",
             True,
             "ClusterTypes",
             width=10,
         ),
-        Column("region", "AWS region", "AWS only, e.g. us-east-1.", width=14),
+        Column(
+            "region", "AWS region", "Cloud clusters only: the region, e.g. us-east-1.", width=14
+        ),
         Column("notes", "Notes", "Free text.", width=30),
         Column("id", "ZEN cluster ID", "Filled by export. Don't edit.", kind="zen_id", width=12),
     ],
@@ -573,7 +584,7 @@ def template() -> bytes:
 EXAMPLE: dict[str, list[dict[str, Any]]] = {
     "Clusters": [
         {"name": "EAST-INGEST", "type": "AWS", "region": "us-east-1"},
-        {"name": "PLANT-INGEST", "type": "On-prem", "notes": "Backup plant"},
+        {"name": "PLANT-INGEST", "type": "Manual", "notes": "Backup plant"},
     ],
     "Broadcasters": [
         {
@@ -699,6 +710,11 @@ class Export:
 def _most_common(values: list[Any]) -> Any:
     values = [v for v in values if v not in (None, "")]
     return Counter(values).most_common(1)[0][0] if values else None
+
+
+def cluster_type(c: dict[str, Any]) -> str:
+    """A ZEN cluster row's Type: the cloud ZEN launches it in, or Manual."""
+    return next((label for key, label in _CLOUD_ACCOUNT_KEYS if c.get(key)), "Manual")
 
 
 def source_family(src: dict[str, Any]) -> str | None:
@@ -920,7 +936,7 @@ def export_rows(
     cluster_rows = [
         {
             "name": c.get("name"),
-            "type": None,
+            "type": cluster_type(c),
             "region": c.get("region") or None,
             "id": c.get("id"),
         }
