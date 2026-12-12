@@ -21,8 +21,15 @@ def upgrade() -> None:
     op.create_table(
         "workbook_uploads",
         sa.Column("id", sa.Integer(), primary_key=True),
-        sa.Column("account_id", sa.Integer(), sa.ForeignKey("zen_accounts.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
+        sa.Column(
+            "account_id",
+            sa.Integer(),
+            sa.ForeignKey("zen_accounts.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column(
+            "user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+        ),
         sa.Column("filename", sa.String(255), nullable=False),
         sa.Column("data_encrypted", sa.Text(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
@@ -32,9 +39,21 @@ def upgrade() -> None:
     op.create_table(
         "apply_runs",
         sa.Column("id", sa.Integer(), primary_key=True),
-        sa.Column("upload_id", sa.Integer(), sa.ForeignKey("workbook_uploads.id", ondelete="SET NULL"), nullable=True),
-        sa.Column("account_id", sa.Integer(), sa.ForeignKey("zen_accounts.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
+        sa.Column(
+            "upload_id",
+            sa.Integer(),
+            sa.ForeignKey("workbook_uploads.id", ondelete="SET NULL"),
+            nullable=True,
+        ),
+        sa.Column(
+            "account_id",
+            sa.Integer(),
+            sa.ForeignKey("zen_accounts.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column(
+            "user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+        ),
         sa.Column("user_email", sa.String(255), nullable=False),
         sa.Column("filename", sa.String(255), nullable=False),
         sa.Column("dry_run", sa.Boolean(), nullable=False),
@@ -50,7 +69,12 @@ def upgrade() -> None:
     op.create_table(
         "apply_items",
         sa.Column("id", sa.Integer(), primary_key=True),
-        sa.Column("run_id", sa.Integer(), sa.ForeignKey("apply_runs.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "run_id",
+            sa.Integer(),
+            sa.ForeignKey("apply_runs.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
         sa.Column("kind", sa.String(16), nullable=False),
         sa.Column("name", sa.String(255), nullable=False),
         sa.Column("row", sa.Integer(), nullable=True),
