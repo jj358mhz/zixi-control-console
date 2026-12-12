@@ -339,3 +339,28 @@ def test_replies_are_masked_too():
     out = forms.masked_text(reply)
     assert '"p"' not in out and '"q"' not in out and '"x"' in out
     assert forms.masked_text("not json") == "not json"
+
+
+def test_a_sync_right_after_delete_does_not_bring_it_back(admin_client, account, zen):
+    """ZEN Master keeps listing a deleted object briefly; the console's copy stays gone."""
+    from copy import deepcopy
+    from datetime import UTC, datetime, timedelta
+
+    from app.models import AuditEvent, ZenObject
+    from app.zen.sync import DELETE_GRACE_SECONDS, sync_account
+
+    obj = db.session.query(ZenObject).filter_by(kind="target", zen_id=100).one()
+    row = deepcopy(next(t for t in zen.targets["srt"] if t["id"] == 100))
+    admin_client.post(f"/objects/{obj.id}/delete", data={"confirm_name": obj.name})
+    zen.targets["srt"].append(row)  # ZEN still lists it for a moment
+    sync_account(account)
+    db.session.refresh(obj)
+    assert obj.is_active is False
+
+    # Past the grace window, an object ZEN still lists wasn't really deleted: it returns.
+    ev = db.session.query(AuditEvent).filter_by(zen_object_id=obj.id, action="delete").one()
+    ev.timestamp = datetime.now(UTC) - timedelta(seconds=DELETE_GRACE_SECONDS + 5)
+    db.session.commit()
+    sync_account(account)
+    db.session.refresh(obj)
+    assert obj.is_active is True

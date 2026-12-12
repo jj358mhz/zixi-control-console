@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.39] - 2026-12-11
+
+### 🐛 Fixed
+- **Deleted objects reappeared after the next sync.** ZEN Master keeps
+  listing an object for a few seconds after it's deleted, so a sync in
+  that window put the console's copy back, sometimes as *Pending*.
+  - Sync now skips objects deleted from the console within the last
+    5 minutes.
+  - After that, an object ZEN still lists wasn't really deleted, and it
+    returns as before.
+
 ## [0.0.38] - 2026-12-11
 
 ### 🐛 Fixed
