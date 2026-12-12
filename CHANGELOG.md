@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.28] - 2026-12-11
+
+### 🐛 Fixed
+- **Layout on phones and narrow windows.** The header's nav needed about
+  1,200px on one row, so on an iPhone the whole page was laid out wider
+  than the screen and slid off to the left.
+  - **Header:** when the nav doesn't fit beside the brand, it moves to its
+    own row and scrolls sideways. The current page's link is scrolled into
+    view. On phones the email is hidden; Sign out stays.
+  - **Page headers** (Sources, Targets, Router, ZEN Accounts and others)
+    put the title on its own line under 900px, with the buttons wrapping
+    below it.
+  - **Tables** wider than the screen now scroll sideways under 900px.
+    Before, their right-hand columns were cut off and couldn't be reached.
+    Names and headings no longer break mid-word.
+  - Phones get tighter page margins. Desktop layout is unchanged.
+
 ## [0.0.27] - 2026-12-11
 
 ### ✨ Added
