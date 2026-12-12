@@ -39,10 +39,13 @@ MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_PATHS = 5000
 # User PIDs: 0x0010–0x1FFE (lower ones are reserved, 0x1FFF is null packets).
 SCTE35_PID_MIN, SCTE35_PID_MAX = 16, 8190
-PLANNED_SHEETS = ("Defaults", "Paths")  # Clusters and Broadcasters: reference only for now
+PLANNED_SHEETS = ("Defaults", "Paths", "Clusters", "Broadcasters")
+OPTIONAL_SHEETS = ("Clusters", "Broadcasters")  # a workbook without them still plans
 
 CREATE, UPDATE, UNCHANGED, ERROR = "create", "update", "unchanged", "error"
-ACTION_ORDER = {ERROR: 0, CREATE: 1, UPDATE: 2, UNCHANGED: 3}
+WAITS = "waits"  # a path on a cluster or broadcaster this workbook creates: plan again after
+ACTION_ORDER = {ERROR: 0, CREATE: 1, UPDATE: 2, UNCHANGED: 3, WAITS: 4}
+KINDS = ("cluster", "broadcaster", "source", "channel", "target")
 
 
 class WorkbookError(ValueError):
@@ -170,7 +173,8 @@ def read_workbook(data: bytes) -> Parsed:
     for sheet in PLANNED_SHEETS:
         actual = names.get(sheet.lower())
         if actual is None:
-            problems.append(f"No “{sheet}” sheet. Start from the console's template.")
+            if sheet not in OPTIONAL_SHEETS:
+                problems.append(f"No “{sheet}” sheet. Start from the console's template.")
             rows[sheet] = []
             continue
         cols = SHEETS[sheet]
@@ -242,6 +246,8 @@ class ZenState:
     profiles: list[dict[str, Any]]
     lookup_errors: list[str] = field(default_factory=list)
     pid_profiles: list[dict[str, Any]] = field(default_factory=list)
+    remote_access: list[dict[str, Any]] = field(default_factory=list)
+    remote_access_error: str | None = None  # only a problem when a new broadcaster needs a key
 
 
 def _rows(reply: Any) -> list[dict[str, Any]]:
@@ -262,7 +268,14 @@ def read_zen(client: Any) -> ZenState:
         except Exception as e:  # noqa: BLE001 - reported on the plan
             lookups[key] = []
             errors.append(f"Couldn't read ZEN's {key.replace('_', ' ')}: {e}")
+    remote, remote_error = [], None
+    try:
+        remote = _rows(client.get(LOOKUP_PATHS["remote_access"]))
+    except Exception as e:  # noqa: BLE001 - only matters for new broadcasters
+        remote_error = f"Couldn't read ZEN's remote access keys: {e}"
     return ZenState(
+        remote_access=remote,
+        remote_access_error=remote_error,
         sources=client.list_sources(),
         channel_groups=client.list_channels(),
         target_groups=client.list_targets(),
@@ -308,11 +321,14 @@ class PathPlan:
     cluster: str
     steps: list[Step] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)  # about the row itself
+    waits: str | None = None  # why it can't be planned until this workbook's clusters exist
 
     @property
     def action(self) -> str:
         if self.errors:
             return ERROR
+        if self.waits:
+            return WAITS
         actions = [s.action for s in self.steps]
         return min(actions, key=lambda a: ACTION_ORDER[a]) if actions else ERROR
 
@@ -323,12 +339,11 @@ class Plan:
     paths: list[PathPlan]
     problems: list[str]  # workbook-level and Defaults rows
     not_in_sheet: list[tuple[str, str, int]]  # (kind, name, zen id)
+    infra: list[PathPlan] = field(default_factory=list)  # Clusters and Broadcasters rows
 
     def counts(self) -> dict[str, dict[str, int]]:
-        out: dict[str, dict[str, int]] = {
-            k: dict.fromkeys(ACTION_ORDER, 0) for k in ("source", "channel", "target")
-        }
-        for p in self.paths:
+        out: dict[str, dict[str, int]] = {k: dict.fromkeys(ACTION_ORDER, 0) for k in KINDS}
+        for p in [*self.infra, *self.paths]:
             for s in p.steps:
                 if s.shared_with is None:
                     out[s.kind][s.action] += 1
@@ -342,7 +357,11 @@ class Plan:
 
     @property
     def ok(self) -> bool:
-        return not self.problems and all(p.action != ERROR for p in self.paths)
+        return not self.problems and all(p.action != ERROR for p in [*self.infra, *self.paths])
+
+    @property
+    def waiting(self) -> int:
+        return sum(1 for p in self.paths if p.action == WAITS)
 
 
 def _by_name(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -424,7 +443,9 @@ class _Resolver:
         return ", ".join(sorted(self.tag_names.get(i, f"#{i}") for i in ids)) or "—"
 
 
-def _plan_defaults(parsed: Parsed, res: _Resolver, problems: list[str]) -> dict[str, dict]:
+def _plan_defaults(
+    parsed: Parsed, res: _Resolver, problems: list[str], creating: set[str] = frozenset()
+) -> dict[str, dict]:
     """Each cluster's resolved defaults, by cluster name."""
     out: dict[str, dict] = {}
     for row in parsed.rows["Defaults"]:
@@ -443,9 +464,12 @@ def _plan_defaults(parsed: Parsed, res: _Resolver, problems: list[str]) -> dict[
                 errs.append(f"{c.header} is required")
         d = dict(v)
         d["cluster_id"] = res.cluster_ids.get(name)
-        if d["cluster_id"] is None:
+        if name in creating:
+            d["waits"] = True  # its paths are planned once the cluster exists
+        elif d["cluster_id"] is None:
             errs.append(
-                f"cluster “{name}” isn't in ZEN (creating clusters comes in a later release)"
+                f"cluster “{name}” isn't in ZEN; add it to the Clusters sheet as Manual, "
+                "or create it in ZEN Master"
             )
         if v.get("tags"):
             d["tag_ids"] = res.tags(v["tags"], errs)
@@ -863,10 +887,210 @@ _SHARED_KEYS = {
 }
 
 
+# ---- clusters and broadcasters ----------------------------------------------------------
+
+_CLUSTER_UPDATE = ("resource_tag_ids", "auth_mode", "dtls", "http_streaming_port", "auth_param")
+
+
+def dns_slug(name: str) -> str:
+    """A DNS-safe prefix from a cluster name: MXC-INGEST-001 → mxc-ingest-001."""
+    import re
+
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:63]
+
+
+def _plan_infra(parsed: Parsed, zen: ZenState, res: _Resolver, problems: list[str]):
+    """Plans for the Clusters and Broadcasters rows, and the names this workbook creates."""
+    from app.zen.workbook import (
+        AUTH_MODES,
+        BROADCASTER_ROLES,
+        DEFAULT_HTTP_PORT,
+        DTLS_MODES,
+        cluster_type,
+    )
+
+    plans: list[PathPlan] = []
+    clusters = _by_name(zen.clusters)
+    bxs = _by_name(zen.broadcasters)
+    prefixes = {str(c.get("dns_prefix") or "").lower() for c in zen.clusters} - {""}
+    new_clusters: dict[str, Step] = {}
+    new_bx: set[str] = set()
+    remote = _ids_by_name(zen.remote_access)
+
+    for row in parsed.rows.get("Clusters", []):
+        v, errs = row.values, list(row.problems)
+        name = v.get("name")
+        if not name:
+            if v:
+                problems.append(f"{row.where()}: no cluster name.")
+            continue
+        plan = PathPlan(str(name), row.number, str(name), errors=errs)
+        plans.append(plan)
+        kind = v.get("type")
+        step = Step("cluster", str(name))
+        current = clusters.get(name)
+        manual = kind == "Manual"
+        body: dict[str, Any] = {"name": name}
+        if v.get("tags"):
+            body["resource_tag_ids"] = res.tags(v["tags"], errs)
+        if v.get("auth_mode") is not None:
+            if v["auth_mode"] not in AUTH_MODES:
+                errs.append(f"Auth mode “{v['auth_mode']}” isn't one of the choices")
+            body["auth_mode"] = AUTH_MODES.get(v["auth_mode"])
+        if v.get("dtls") is not None:
+            if v["dtls"] not in DTLS_MODES:
+                errs.append(f"DTLS “{v['dtls']}” isn't one of the choices")
+            body["dtls"] = DTLS_MODES.get(v["dtls"])
+        if v.get("http_port") is not None:
+            body["http_streaming_port"] = v["http_port"]
+        if v.get("auth_password"):
+            body["auth_param"] = v["auth_password"]
+        if current is not None:
+            step.zen_id, step.action = current.get("id"), UNCHANGED
+            if cluster_type(current) != "Manual" or not manual:
+                plan.steps = [step]  # cloud clusters are only checked to exist
+                continue
+            step.body = {k: body[k] for k in _CLUSTER_UPDATE if body.get(k) is not None}
+            if "resource_tag_ids" in step.body and set(step.body["resource_tag_ids"]) != _tag_ids(
+                current
+            ):
+                step.changes.append(
+                    Change(
+                        "Access tags",
+                        res.tag_label(_tag_ids(current)),
+                        res.tag_label(step.body["resource_tag_ids"]),
+                    )
+                )
+            for key, label in (("auth_mode", "Auth mode"), ("dtls", "DTLS")):
+                _cmp(step, label, current.get(key), step.body.get(key))
+            _cmp(
+                step,
+                "HTTP port",
+                current.get("http_streaming_port"),
+                step.body.get("http_streaming_port"),
+            )
+            if "auth_param" in step.body and step.body["auth_param"] != current.get("auth_param"):
+                step.changes.append(Change("Global password", "•••", "new value"))
+            if step.changes:
+                step.action = UPDATE
+            else:
+                step.body = {}
+            plan.steps = [step]
+            continue
+        if not manual:
+            errs.append(
+                f"{kind or 'this'} clusters are created in ZEN Master (cloud settings); "
+                "create it there, then plan again"
+            )
+            continue
+        if not body.get("resource_tag_ids"):
+            errs.append("Access tags: a new cluster needs at least one tag")
+        if body.get("dtls") is None:
+            errs.append("DTLS is required for a new cluster")
+        body.setdefault("auth_mode", "zen")
+        if body["auth_mode"] == "password" and not body.get("auth_param"):
+            errs.append("Auth mode Global password needs a Global password")
+        body.setdefault("http_streaming_port", DEFAULT_HTTP_PORT)
+        prefix = dns_slug(str(v.get("dns_prefix") or name))
+        if not prefix:
+            errs.append("DNS prefix is empty")
+        elif prefix in prefixes:
+            errs.append(f"DNS prefix “{prefix}” is already used by another cluster")
+        prefixes.add(prefix)
+        body["dns_prefix"] = prefix
+        step.body = body
+        plan.steps = [step]
+        if not errs:
+            new_clusters[str(name)] = step
+
+    for row in parsed.rows.get("Broadcasters", []):
+        v, errs = row.values, list(row.problems)
+        name = v.get("name")
+        if not name:
+            if v:
+                problems.append(f"{row.where()}: no broadcaster name.")
+            continue
+        plan = PathPlan(str(name), row.number, str(v.get("cluster") or "—"), errors=errs)
+        plans.append(plan)
+        step = Step("broadcaster", str(name))
+        cluster = v.get("cluster")
+        cluster_id = res.cluster_ids.get(cluster)
+        if cluster_id is None and cluster not in new_clusters:
+            errs.append(f"cluster “{cluster}” isn't in ZEN or on the Clusters sheet as Manual")
+            continue
+        role = v.get("role") or "Primary"
+        if role not in BROADCASTER_ROLES:
+            errs.append(f"Role “{role}” isn't one of the choices")
+        body = {
+            "name": name,
+            "broadcaster_cluster_id": cluster_id,
+            "is_backup": BROADCASTER_ROLES.get(role, False),
+        }
+        for key, col in (("streaming_ip", "public_ip"), ("private_ip", "private_ip")):
+            if v.get(col):
+                body[key] = str(v[col]).strip()
+        if v.get("api_user"):
+            body["api_user"] = v["api_user"]
+        if v.get("api_password"):
+            body["api_password"] = v["api_password"]
+        if v.get("remote_access"):
+            key_id = remote.get(v["remote_access"])
+            if key_id is None:
+                errs.append(
+                    zen.remote_access_error
+                    or f"remote access key “{v['remote_access']}” isn't in ZEN"
+                )
+            body["remote_access_key_id"] = key_id
+        current = bxs.get(name)
+        step.body = body
+        plan.steps = [step]
+        if current is None:
+            for col, label in (
+                ("api_user", "API user"),
+                ("api_password", "API password"),
+                ("remote_access", "Remote access key"),
+            ):
+                if not v.get(col):
+                    errs.append(f"{label} is required for a new broadcaster")
+            if not errs:
+                new_bx.add(str(name))
+            continue
+        step.zen_id, step.action = current.get("id"), UPDATE
+        if current.get("broadcaster_cluster_id") != cluster_id:
+            step.fail("it's in another cluster in ZEN; ZEN can't move a broadcaster")
+            continue
+        st = current.get("status") if isinstance(current.get("status"), dict) else {}
+        _cmp(
+            step, "Public IP", current.get("streaming_ip") or st.get("ip"), body.get("streaming_ip")
+        )
+        _cmp(step, "Private IP", current.get("private_ip"), body.get("private_ip"))
+        _cmp(
+            step,
+            "Role",
+            _bool(current.get("is_backup")) or False,
+            body["is_backup"],
+            lambda b: "Backup" if b else "Primary",
+        )
+        _cmp(step, "API user", current.get("api_user"), body.get("api_user"))
+        if "api_password" in body and body["api_password"] != current.get("api_password"):
+            step.changes.append(Change("API password", "•••", "new value"))
+        if "remote_access_key_id" in body:
+            _cmp(
+                step,
+                "Remote access key",
+                current.get("remote_access_key_id"),
+                body["remote_access_key_id"],
+            )
+        if not step.changes:
+            step.action, step.body = UNCHANGED, {}
+    return plans, set(new_clusters), new_bx
+
+
 def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
     problems = list(parsed.problems) + list(zen.lookup_errors)
     res = _Resolver(zen)
-    defaults = _plan_defaults(parsed, res, problems)
+    infra, creating, new_bx = _plan_infra(parsed, zen, res, problems)
+    defaults = _plan_defaults(parsed, res, problems, creating)
 
     sources = _by_name(zen.sources)
     channels = _by_name(zen.channel_groups.get("delivery", []))
@@ -917,11 +1141,17 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
             errs.append(f"cluster “{v['cluster']}”'s Defaults row has errors (see above)")
         if v.get("source") is None or d is None or errs:
             continue
+        if d.get("waits"):
+            plan.waits = f"cluster {v['cluster']} is created by this workbook"
+            continue
 
         eff = dict(v)
         for key in DEFAULTED:
             if eff.get(key) is None:
                 eff[key] = d.get(key)
+        if eff.get("source_broadcaster") in new_bx:
+            plan.waits = f"broadcaster {eff['source_broadcaster']} is created by this workbook"
+            continue
         if v.get("tags"):
             eff["tag_ids"] = res.tags(v["tags"], errs)
             if not eff["tag_ids"] and not errs:
@@ -1067,7 +1297,8 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
         key=lambda x: (x[0], x[1].lower()),
     )
     paths.sort(key=lambda p: (ACTION_ORDER[p.action], p.row))
-    return Plan(account, paths, problems, not_in_sheet)
+    infra.sort(key=lambda p: (p.steps[0].kind if p.steps else "", p.row))
+    return Plan(account, paths, problems, not_in_sheet, infra)
 
 
 @dataclass

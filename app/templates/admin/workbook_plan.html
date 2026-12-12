@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 {% block title_suffix %} — Workbook plan{% endblock %}
-{% set words = {'create': 'Create', 'update': 'Update', 'unchanged': 'Unchanged', 'error': 'Can’t do'} %}
+{% set words = {'create': 'Create', 'update': 'Update', 'unchanged': 'Unchanged', 'error': 'Can’t do', 'waits': 'Waits'} %}
+{% set kinds = (['cluster', 'broadcaster'] if plan.infra else []) + ['source', 'channel', 'target'] %}
+{% set todo = namespace(n=0, parts=[]) %}
+{% for k in kinds %}{% set todo.n = todo.n + counts[k]['create'] + counts[k]['update'] %}{% if counts[k]['create'] %}{% set todo.parts = todo.parts + [counts[k]['create'] ~ ' ' ~ k ~ ('' if counts[k]['create'] == 1 else 's')] %}{% endif %}{% endfor %}
 
 {% macro step_cell(s) -%}
 <td class="plan__step plan__step--{{ s.action }}">
@@ -33,23 +36,23 @@
         {% for a in ['create', 'update', 'unchanged', 'error'] %}
         <div class="plan__total plan__total--{{ a }}"><span class="plan__num">{{ path_counts[a] }}</span> {{ words[a]|lower }}</div>
         {% endfor %}
+        {% if path_counts['waits'] %}<div class="plan__total plan__total--waits"><span class="plan__num">{{ path_counts['waits'] }}</span> wait</div>{% endif %}
     </div>
     <table class="data-table plan__counts">
         <thead><tr><th></th>{% for a in ['create', 'update', 'unchanged', 'error'] %}<th>{{ words[a] }}</th>{% endfor %}</tr></thead>
         <tbody>
-        {% for kind in ['source', 'channel', 'target'] %}
+        {% for kind in kinds %}
         <tr><th>{{ kind|capitalize }}s</th>{% for a in ['create', 'update', 'unchanged', 'error'] %}<td>{{ counts[kind][a] or '·' }}</td>{% endfor %}</tr>
         {% endfor %}
         </tbody>
     </table>
 </div>
 
-{% set todo = counts['source']['create'] + counts['source']['update'] + counts['channel']['create'] + counts['channel']['update'] + counts['target']['create'] + counts['target']['update'] %}
-{% if upload and todo %}
+{% if upload and todo.n %}
 <section class="card apply-box">
     <h2>Apply</h2>
-    <p>Creates and updates in <strong>{{ account.label }}</strong>, in order: sources, then channels, then targets,
-        a few at a time. Nothing is deleted and no field is cleared. Just before it starts, ZEN Master is read again;
+    <p>Creates and updates in <strong>{{ account.label }}</strong>, in order: {% if plan.infra %}clusters, then broadcasters,
+        then {% endif %}sources, then channels, then targets, a few at a time. Nothing is deleted and no field is cleared. Just before it starts, ZEN Master is read again;
         if anything changed since this plan, it stops and shows the new plan instead.</p>
     <div class="apply-box__actions">
         <form method="post" action="{{ url_for('admin.workbook_apply') }}">
@@ -66,9 +69,7 @@
             <input type="hidden" name="fingerprint" value="{{ fingerprint }}">
             <input type="hidden" name="dry_run" value="0">
             <label class="checkbox-row"><input type="checkbox" required>
-                I've reviewed this plan: create {{ counts['source']['create'] }} source{{ '' if counts['source']['create'] == 1 else 's' }},
-                {{ counts['channel']['create'] }} channel{{ '' if counts['channel']['create'] == 1 else 's' }} and
-                {{ counts['target']['create'] }} target{{ '' if counts['target']['create'] == 1 else 's' }}{% set upd = counts['source']['update'] + counts['channel']['update'] + counts['target']['update'] %}{% if upd %}, update {{ upd }}{% endif %}
+                I've reviewed this plan:{% if todo.parts %} create {{ todo.parts|join(', ') }}{% endif %}{% set u = namespace(n=0) %}{% for k in kinds %}{% set u.n = u.n + counts[k]['update'] %}{% endfor %}{% if u.n %}{{ ',' if todo.parts }} update {{ u.n }}{% endif %}
                 in {{ account.label }}.</label>
             <button type="submit" class="button button--primary">Apply to ZEN Master</button>
         </form>
@@ -87,11 +88,30 @@
 </section>
 {% endif %}
 
+{% if plan.infra %}
+<section class="plan__infra">
+    <h2>Clusters and broadcasters</h2>
+    <table class="data-table plan__table">
+        <thead><tr><th>Row</th><th>Plan</th></tr></thead>
+        <tbody>
+        {% for p in plan.infra %}
+        <tr class="plan__row" data-action="{{ p.action }}">
+            <td class="plan__path"><strong>{{ p.path }}</strong>
+                <div class="muted">{{ 'Clusters' if p.steps and p.steps[0].kind == 'cluster' else 'Broadcasters' }} row {{ p.row }}{% if p.steps and p.steps[0].kind == 'broadcaster' %} · {{ p.cluster }}{% endif %}</div>
+                {% for e in p.errors %}<div class="plan__error">{{ e }}</div>{% endfor %}</td>
+            {% if p.steps %}{{ step_cell(p.steps[0]) }}{% else %}<td class="muted">Not planned until the row's errors are fixed.</td>{% endif %}
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</section>
+{% endif %}
+
 {% if plan.paths %}
 <div class="plan">
     <div class="plan__filters" role="group" aria-label="Show">
         <input type="radio" name="plan-filter" id="pf-all" checked><label for="pf-all">All</label>
-        {% for a in ['error', 'create', 'update', 'unchanged'] %}
+        {% for a in ['error', 'create', 'update', 'unchanged'] + (['waits'] if path_counts['waits'] else []) %}
         <input type="radio" name="plan-filter" id="pf-{{ a }}"><label for="pf-{{ a }}">{{ words[a] }} ({{ path_counts[a] }})</label>
         {% endfor %}
     </div>
@@ -108,6 +128,7 @@
             {% if p.steps %}{% for s in p.steps %}{{ step_cell(s) }}{% endfor %}
             {% if p.steps|length == 1 %}<td colspan="2" class="muted">Source only: no channel yet.</td>
             {% elif p.steps|length == 2 %}<td class="muted">No target yet: a feed's channel, waiting for one.</td>{% endif %}
+            {% elif p.waits %}<td colspan="3" class="plan__waits">Waits: {{ p.waits }}. Apply this workbook, then upload and plan it again to add this path.</td>
             {% else %}<td colspan="3" class="muted">Not planned until the row's errors are fixed.</td>{% endif %}
         </tr>
         {% endfor %}

@@ -103,6 +103,7 @@ class FakeZen:
             "/transcoding_profiles": [],
             "/aws_accounts": [],
             "/pid_mapping": [],
+            "/remote_access": [{"id": 5, "name": "bx-tunnel"}],
         }
         self.next_id = 500
         # Target id → error: assignToChannel reports these as failed (HTTP 200).
@@ -171,6 +172,14 @@ class FakeZen:
             return FakeResponse(200, {"success": True, "result": result})
         if method == "GET" and path in self.lookups:
             return FakeResponse(200, {"success": True, "result": deepcopy(self.lookups[path])})
+        if method == "POST" and path in ("/clusters/manual", "/broadcasters"):
+            self.next_id += 1
+            row = {"id": self.next_id, "generalStatus": "pending", **json}
+            if path == "/clusters/manual":
+                tags = json.get("resource_tag_ids") or []
+                row["resourceTags"] = [{"id": t} for t in tags]
+            self.lookups["/clusters" if path == "/clusters/manual" else "/broadcasters"].append(row)
+            return FakeResponse(200, {"success": True, "result": deepcopy(row)})
         m = re.fullmatch(r"/(sources|targets|channels)/([A-Za-z_]+)", path)
         if method == "POST" and m and m.group(2) != "assignToChannel":
             self.next_id += 1
