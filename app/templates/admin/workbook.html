@@ -6,14 +6,34 @@
 <p class="workbook__lead">
     An Excel workbook that describes ZEN objects: one row per signal path
     (SRT or UDP/RTP source → pass-through channel → SRT target), or a source
-    on its own as a router input, with shared settings per cluster. Format version {{ format_version }}. Planning an upload is
-    here; applying it comes in a later release
-    (<a href="https://github.com/jj358mhz/zixi-control-console/issues/32" target="_blank" rel="noopener">#32</a>).
+    on its own as a router input, with shared settings per cluster. Format version {{ format_version }}. Upload it to plan the changes,
+    then dry-run or apply them from the plan.
 </p>
+
+{% if runs %}
+<section class="card workbook__runs">
+    <h2>Recent runs</h2>
+    <table class="data-table">
+        <thead><tr><th>Run</th><th>Workbook</th><th>Account</th><th>By</th><th>When</th><th>Status</th></tr></thead>
+        <tbody>
+        {% for r in runs %}
+        <tr>
+            <td><a href="{{ url_for('admin.workbook_run', run_id=r.id) }}">{{ 'Dry run' if r.dry_run else 'Apply' }} #{{ r.id }}</a></td>
+            <td>{{ r.filename }}</td>
+            <td>{{ r.account.label }}</td>
+            <td>{{ r.user_email }}</td>
+            <td>{{ r.created_at|ago }}</td>
+            <td>{{ r.status|capitalize }}{% set c = r.counts %}{% if c.get('failed') %} · <span class="text-error">{{ c.failed }} failed</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</section>
+{% endif %}
 
 <section class="card workbook__upload">
     <h2>Plan a workbook</h2>
-    <p class="muted">Upload a filled-in workbook to see what it would create or change in an account. <strong>Nothing is sent to ZEN Master.</strong> Only the Defaults and Paths sheets are planned for now.</p>
+    <p class="muted">Upload a filled-in workbook to see what it would create or change in an account. Planning sends nothing to ZEN Master; the plan page then offers a dry run and Apply. Only the Defaults and Paths sheets are planned for now.</p>
     {% if accounts %}
     <form method="post" action="{{ url_for('admin.workbook_plan') }}" enctype="multipart/form-data" class="workbook__form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

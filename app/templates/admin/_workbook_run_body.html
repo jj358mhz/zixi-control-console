@@ -1,0 +1,44 @@
+{% set words = {'created': 'Created', 'updated': 'Updated', 'unchanged': 'Unchanged', 'skipped': 'Skipped',
+   'failed': 'Failed', 'would_create': 'Would create', 'would_update': 'Would update'} %}
+{% set c = run.counts %}
+<div class="run"{% if not run.done %} hx-get="{{ url_for('admin.workbook_run_progress', run_id=run.id) }}"
+     hx-trigger="every 2s" hx-target="#run-body" hx-swap="innerHTML"{% endif %}>
+    <p class="run__status">
+        {% if run.status == 'queued' %}<span class="badge badge--status badge--status--pending">Queued</span>
+        {% elif run.status == 'running' %}<span class="badge badge--status badge--status--pending">Running</span>
+            {{ run.items|length }} of {{ run.total }}
+        {% elif run.status == 'failed' %}<span class="badge badge--status badge--status--bad">Stopped</span>
+            <span class="text-error">{{ run.error }}</span>
+        {% elif c.get('failed') or c.get('skipped') %}<span class="badge badge--status badge--status--warning">Done, with problems</span>
+        {% else %}<span class="badge badge--status badge--status--good">Done</span>{% endif %}
+        {% for k in ['created', 'updated', 'would_create', 'would_update', 'unchanged', 'skipped', 'failed'] if c.get(k) %}
+        <span class="run__count run__count--{{ k }}">{{ c[k] }} {{ words[k]|lower }}</span>
+        {% endfor %}
+    </p>
+    {% if run.done and run.dry_run %}
+    <p class="muted">A dry run: nothing was sent to ZEN Master. Each object it would create or update is in the audit log.</p>
+    {% elif run.done and run.status == 'done' and run.upload %}
+    <p><a class="button" href="{{ url_for('admin.workbook_run_download', run_id=run.id) }}">Download the workbook with ZEN IDs</a>
+        <span class="muted">Fills ZEN source, channel and target ID on each row.</span></p>
+    {% endif %}
+    {% if c.get('failed') or c.get('skipped') %}
+    <p class="muted">Fix what failed, then upload and plan the workbook again: what was created now shows as unchanged,
+        so applying again only does the rest.</p>
+    {% endif %}
+    {% if run.items %}
+    <table class="data-table run__items">
+        <thead><tr><th>Object</th><th>Outcome</th><th class="num">ZEN ID</th><th>Row</th><th>Details</th></tr></thead>
+        <tbody>
+        {% for i in run.items %}
+        <tr class="run__item run__item--{{ i.outcome }}">
+            <td>{{ i.kind|capitalize }} <strong>{{ i.name }}</strong></td>
+            <td><span class="run__badge run__badge--{{ i.outcome }}">{{ words.get(i.outcome, i.outcome) }}</span></td>
+            <td class="num mono">{{ i.zen_id or '—' }}</td>
+            <td>{{ i.row or '—' }}</td>
+            <td>{% if i.message %}<span class="{{ 'text-error' if i.outcome == 'failed' else 'muted' }}">{{ i.message }}</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+</div>

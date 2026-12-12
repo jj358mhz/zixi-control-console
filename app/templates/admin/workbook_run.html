@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Workbook {{ 'dry run' if run.dry_run else 'apply' }} #{{ run.id }}{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>{{ 'Dry run' if run.dry_run else 'Apply' }} #{{ run.id }}</h1>
+        <p class="muted page-header__sub"><strong>{{ run.filename }}</strong> → {{ run.account.label }} ·
+            by {{ run.user_email }} · {{ run.created_at|ago }}</p>
+    </div>
+    <div class="page-header__controls">
+        <a class="btn-ghost" href="{{ url_for('admin.workbook_page') }}">← Workbook</a>
+    </div>
+</div>
+<div id="run-body">{% include "admin/_workbook_run_body.html" %}</div>
+{% endblock %}

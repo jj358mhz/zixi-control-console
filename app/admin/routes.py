@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import wraps
 
 from flask import (
@@ -22,7 +23,16 @@ from app.admin import bp
 from app.admin.forms import UserAccountsForm, UserForm, ZenAccountForm
 from app.auth.passwords import hash_password
 from app.crypto import decrypt, encrypt, mask
-from app.models import AdminEvent, AuditEvent, User, ZenAccount, db
+from app.models import (
+    AdminEvent,
+    ApplyRun,
+    AuditEvent,
+    User,
+    WorkbookUpload,
+    ZenAccount,
+    db,
+)
+from app.zen import apply as applier
 from app.zen import importer, workbook
 from app.zen.client import ZenAPIError
 from app.zen.sync import client_for, sync_account
@@ -371,11 +381,13 @@ def _xlsx(data: bytes, filename: str) -> Response:
 @admin_required
 def workbook_page():
     accounts = db.session.query(ZenAccount).order_by(ZenAccount.label).all()
+    runs = db.session.query(ApplyRun).order_by(ApplyRun.id.desc()).limit(10).all()
     return render_template(
         "admin/workbook.html",
         accounts=accounts,
         sheets=workbook.SHEETS,
         format_version=workbook.FORMAT_VERSION,
+        runs=runs,
     )
 
 
@@ -435,6 +447,7 @@ def workbook_plan():
         return redirect(url_for("admin.workbook_page"))
     plan = importer.make_plan(parsed, zen, account.label)
     counts = plan.path_counts()
+    upload_row = _keep_upload(account, upload.filename, data) if plan.ok else None
     record(
         "zen_account",
         "plan",
@@ -450,4 +463,112 @@ def workbook_plan():
         filename=upload.filename,
         counts=plan.counts(),
         path_counts=counts,
+        upload=upload_row,
+        fingerprint=applier.fingerprint(plan),
     )
+
+
+# ---- apply -----------------------------------------------------------------------
+
+UPLOAD_KEEP_HOURS = 24
+
+
+def _keep_upload(account: ZenAccount, filename: str, data: bytes) -> WorkbookUpload:
+    """Store the workbook (encrypted) for Apply and the results download; drop old ones."""
+    cutoff = datetime.now(UTC) - timedelta(hours=UPLOAD_KEEP_HOURS)
+    for old in db.session.query(WorkbookUpload).filter(WorkbookUpload.created_at < cutoff):
+        db.session.delete(old)
+    row = WorkbookUpload(
+        account_id=account.id,
+        user_id=current_user.id,
+        filename=filename[:255],
+        data_encrypted=encrypt(base64.b64encode(data).decode()),
+    )
+    db.session.add(row)
+    db.session.flush()
+    return row
+
+
+def _upload_data(row: WorkbookUpload) -> bytes:
+    return base64.b64decode(decrypt(row.data_encrypted))
+
+
+@bp.route("/workbook/apply", methods=["POST"])
+@admin_required
+def workbook_apply():
+    """Re-plan the stored upload against ZEN now, then apply it (or dry-run it)."""
+    row = db.session.get(WorkbookUpload, request.form.get("upload_id", type=int) or 0)
+    if row is None:
+        flash("That upload has expired. Upload the workbook and plan it again.", "error")
+        return redirect(url_for("admin.workbook_page"))
+    account = row.account
+    dry_run = request.form.get("dry_run") == "1"
+    try:
+        parsed = importer.read_workbook(_upload_data(row))
+        zen = importer.read_zen(client_for(account))
+    except (importer.WorkbookError, ZenAPIError) as e:
+        flash(f"Couldn't apply {row.filename}: {e}", "error")
+        return redirect(url_for("admin.workbook_page"))
+    plan = importer.make_plan(parsed, zen, account.label)
+    if not plan.ok or applier.fingerprint(plan) != request.form.get("fingerprint"):
+        flash(
+            "ZEN Master changed since you planned, so nothing was applied. "
+            "Here is the plan as it stands now: check it and apply again.",
+            "error",
+        )
+        return render_template(
+            "admin/workbook_plan.html",
+            plan=plan,
+            account=account,
+            filename=row.filename,
+            counts=plan.counts(),
+            path_counts=plan.path_counts(),
+            upload=row if plan.ok else None,
+            fingerprint=applier.fingerprint(plan),
+        )
+    total = sum(1 for p in plan.paths for s in p.steps if s.shared_with is None)
+    run = ApplyRun(
+        upload_id=row.id,
+        account_id=account.id,
+        user_id=current_user.id,
+        user_email=current_user.email,
+        filename=row.filename,
+        dry_run=dry_run,
+        total=total,
+    )
+    db.session.add(run)
+    db.session.commit()
+    applier.start(current_app._get_current_object(), run.id, plan)
+    return redirect(url_for("admin.workbook_run", run_id=run.id))
+
+
+def _run_or_404(run_id: int) -> ApplyRun:
+    run = db.session.get(ApplyRun, run_id)
+    if run is None:
+        abort(404)
+    return run
+
+
+@bp.route("/workbook/runs/<int:run_id>")
+@admin_required
+def workbook_run(run_id: int):
+    return render_template("admin/workbook_run.html", run=_run_or_404(run_id))
+
+
+@bp.route("/workbook/runs/<int:run_id>/progress")
+@admin_required
+def workbook_run_progress(run_id: int):
+    db.session.expire_all()
+    return render_template("admin/_workbook_run_body.html", run=_run_or_404(run_id))
+
+
+@bp.route("/workbook/runs/<int:run_id>/workbook.xlsx")
+@admin_required
+def workbook_run_download(run_id: int):
+    """The uploaded workbook with the run's ZEN ids filled in."""
+    run = _run_or_404(run_id)
+    if run.upload is None or run.dry_run or run.status != "done":
+        abort(404)
+    stem = re.sub(r"\.xlsx$", "", run.upload.filename, flags=re.I)
+    stem = re.sub(r"[^\w.\- ]", "_", stem)[:100] or "workbook"
+    return _xlsx(applier.with_ids(_upload_data(run.upload), run.rows), f"{stem}-with-ids.xlsx")
