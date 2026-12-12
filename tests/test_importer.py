@@ -252,7 +252,7 @@ def test_path_cells_override_defaults():
     src, _, tg = p.paths[0].steps
     assert src.body["latency"] == 2000
     assert tg.body["pull_mode"] is False and tg.body["host"] == "slicer.x"
-    assert tg.body["encryption"] == "none"
+    assert "encryption" not in tg.body  # ZEN takes only aes*; no encryption leaves it out
 
 
 def test_defaults_problems():

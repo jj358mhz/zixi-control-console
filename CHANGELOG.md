@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.38] - 2026-12-11
+
+### 🐛 Fixed
+- **Workbook apply: unencrypted targets.** ZEN Master only accepts
+  `aes128`, `aes192` or `aes256` for a target's encryption, and refused
+  `"none"`. An unencrypted target now leaves the field out. Found by the
+  first live apply on the dev Zixi.
+  - The plan refuses to turn an existing target's encryption off, since
+    ZEN's API can't. Do that in ZEN Master.
+- **Workbook apply: failures show ZEN Master's own reason** on the run
+  page, e.g. "Unauthorized (HTTP 500)" or "encryption: Invalid enum
+  value", instead of only the HTTP status.
+
 ## [0.0.37] - 2026-12-11
 
 ### ✨ Added

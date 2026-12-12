@@ -43,6 +43,24 @@ def _update_fields(kind: str) -> frozenset[str]:
     return frozenset(f["name"] for f in spec["fields"])
 
 
+def zen_reason(err: ZenAPIError) -> str:
+    """ZEN Master's own words for a refused request: its error and each schema issue."""
+    try:
+        reply = json.loads(err.body or "")
+    except ValueError:
+        return str(err)
+    if not isinstance(reply, dict):
+        return str(err)
+    bits = [str(reply.get("error") or reply.get("message") or "")]
+    for issue in reply.get("schemaIssues") or []:
+        if isinstance(issue, dict) and issue.get("message"):
+            where = ".".join(str(p) for p in issue.get("path") or [] if p != "body")
+            bits.append(f"{where}: {issue['message']}" if where else str(issue["message"]))
+    text = "; ".join(b for b in bits if b)
+    code = f" (HTTP {err.status_code})" if err.status_code else ""
+    return masked_text(text) + code if text else str(err)
+
+
 def create_path(step: Step) -> str:
     if step.kind == "channel":
         return "/channels/passthrough"
@@ -189,7 +207,7 @@ def run(
                 if err is not None:
                     reply = masked_text(err.body or str(err))
                     finish(
-                        Result(kind, step.name, row, FAILED, step.zen_id, str(err)),
+                        Result(kind, step.name, row, FAILED, step.zen_id, zen_reason(err)),
                         action,
                         err.status_code,
                         f"{sent}\n{reply}",

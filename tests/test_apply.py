@@ -208,3 +208,55 @@ def test_update_sends_only_updatable_fields():
     step = Step("target", "T", UPDATE, 5, body={"name": "T", "pull_mode": True, "port": 1})
     body = applier._body(step, 9)
     assert "pull_mode" not in body and body["passthrough_channel_id"] == 9 and body["port"] == 1
+
+
+def test_unencrypted_target_leaves_encryption_out(admin_client, account, zen):
+    rows = [{**ROWS[1], "target_passphrase": None, "target_encryption": "none"}]
+    run = apply(admin_client, plan_page(admin_client, account, rows))
+    target_body = next(b for p, b in posts(zen) if p == "/targets/srt")
+    assert "encryption" not in target_body and run.counts == {"created": 3}
+
+
+def test_turning_encryption_off_is_refused_in_the_plan(admin_client, account, zen):
+    from tests.fake_zen import channel, source, target
+
+    zen.sources.append(
+        source(
+            60,
+            "ABC-IN",
+            srt_mode="push",
+            listening_port=40005,
+            target_broadcaster_id=70,
+            broadcaster_cluster_id=7,
+        )
+    )
+    zen.channels["delivery"].append(channel(61, "ABC-CH", source_id=60))
+    zen.targets["srt"].append(
+        target(62, "SLCE001", channel_id=61, pull_mode=1, port=45005, encryption="aes256")
+    )
+    from app.zen.sync import sync_account
+
+    sync_account(account)
+    html = plan_page(
+        admin_client, account, [{**ROWS[1], "target_encryption": "none", "target_passphrase": None}]
+    )
+    assert (
+        "can&#39;t turn a target&#39;s encryption off" in html
+        or "can't turn a target's encryption off" in html
+    )
+
+
+def test_refusals_show_zens_own_words():
+    from app.zen.client import ZenAPIError
+
+    body = (
+        '{"error": "Invalid Parameters", "schemaIssues": [{"message": "Invalid enum value", '
+        '"path": ["body", "encryption"]}], "success": false}'
+    )
+    err = ZenAPIError("ZEN Master answered HTTP 400", 400, body)
+    assert (
+        applier.zen_reason(err) == "Invalid Parameters; encryption: Invalid enum value (HTTP 400)"
+    )
+    assert applier.zen_reason(ZenAPIError("timeout")) == "timeout"
+    unauthorized = ZenAPIError("x", 500, '{"error": "Unauthorized", "success": false}')
+    assert applier.zen_reason(unauthorized) == "Unauthorized (HTTP 500)"
