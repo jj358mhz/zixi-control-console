@@ -282,3 +282,26 @@ def test_clusters_page_explains_hidden_clusters(admin_client, account, zen):
     )
     html = admin_client.get("/clusters?refresh=1").get_data(as_text=True)
     assert "#4328" in html and "didn't list some clusters" in html
+
+
+def test_broadcaster_raw_view_masks_secrets(admin_client, account, zen):
+    zen.lookups["/clusters"] = CLUSTERS
+    zen.lookups["/broadcasters"] = [
+        {**BROADCASTERS[0], "activation_key": "s3cret-act", "tunnel": {"port": 22}}
+    ]
+    zen.lookups["/broadcasters/70"] = {
+        **BROADCASTERS[0],
+        "status": {"cpu": 7.5, "disk": 78.4},
+        "api_password": "s3cret-bx2",
+    }
+    page = admin_client.get("/clusters?refresh=1").get_data(as_text=True)
+    assert f"/clusters/{account.id}/broadcasters/70/raw" in page
+    html = admin_client.get(f"/clusters/{account.id}/broadcasters/70/raw").get_data(as_text=True)
+    assert "GET /broadcasters/70" in html and "78.4" in html and "203.0.113.10" in html
+    assert "s3cret" not in html
+
+
+def test_broadcaster_raw_view_is_admin_only(client, account, make_user):
+    make_user("op@example.com", "operator-pass-1", accounts=[account])
+    login(client, "op@example.com", "operator-pass-1")
+    assert client.get(f"/clusters/{account.id}/broadcasters/70/raw").status_code == 403

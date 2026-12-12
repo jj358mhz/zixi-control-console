@@ -3051,3 +3051,18 @@ textarea.mf__input {
 .cl-hidden p {
     margin: 0;
 }
+
+.cl-raw {
+    display: inline-block;
+    margin-top: 2px;
+    font-size: 12px;
+}
+
+.cl-raw-card {
+    margin-bottom: 16px;
+}
+
+.cl-raw-card .raw__json {
+    max-height: 70vh;
+    overflow: auto;
+}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Broadcaster #{{ bx_id }} raw{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Broadcaster #{{ bx_id }}</h1>
+        <p class="muted page-header__sub">{{ account.label }} · ZEN Master's replies as they come, read just now.
+            Passwords, keys and other secrets show as ••••••.</p>
+    </div>
+    <div class="page-header__controls">
+        <a class="btn-ghost" href="{{ url_for('infra.clusters') }}">← Clusters</a>
+    </div>
+</div>
+
+{% for label, text, error in replies %}
+<section class="card cl-raw-card">
+    <div class="raw__bar">
+        <strong class="mono">{{ label }}</strong>
+        {% if text %}<button type="button" class="button button--action" data-copy="#raw-{{ loop.index }}">Copy</button>{% endif %}
+    </div>
+    {% if error %}<p class="muted">{{ error }}</p>{% endif %}
+    {% if text %}<pre class="raw__json mono" id="raw-{{ loop.index }}">{{ text }}</pre>{% endif %}
+</section>
+{% endfor %}
+{% endblock %}
+
+{% block extra_head %}
+<script src="{{ url_for('static', filename='js/objects.js') }}"></script>
+{% endblock %}

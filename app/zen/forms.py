@@ -389,6 +389,10 @@ SECRET_WORDS = (
     "encryption_key",
     "api_key",
     "access_key",
+    # Cluster and broadcaster records (the Clusters page's Raw view).
+    "activation_key",
+    "auth_param",
+    "credentials",
 )
 
 
