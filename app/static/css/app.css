@@ -2851,3 +2851,99 @@ textarea.mf__input {
 .plan__missing summary {
     cursor: pointer;
 }
+
+
+/* ==========================================================================
+   43. Narrow screens: header and page
+   The nav needs about 1,200px next to the brand. Where it doesn't fit, it
+   wraps to its own row and scrolls sideways instead of widening the page.
+   ========================================================================== */
+
+.site-header {
+    height: auto;
+    min-height: 56px;
+}
+
+.site-header__inner {
+    flex-wrap: wrap;
+    column-gap: 24px;
+}
+
+.site-header__brand-group {
+    min-height: 56px;
+}
+
+.site-header__nav {
+    position: relative; /* offsetLeft of its links, for scrolling the active one into view */
+    min-width: 0;
+    max-width: 100%;
+    min-height: 44px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+}
+
+.site-header__nav::-webkit-scrollbar {
+    display: none;
+}
+
+.site-header__link,
+.site-header__logout {
+    flex: none;
+}
+
+@media (max-width: 640px) {
+    .site-header__inner {
+        padding: 0 16px;
+    }
+
+    .site-header__brand-group {
+        min-height: 52px;
+    }
+
+    .site-header__nav {
+        gap: 18px;
+        font-size: 14px;
+    }
+
+    .site-header__link {
+        font-size: 14px;
+    }
+
+    /* The email is on the Users page; keep Sign out. */
+    .site-header__user {
+        display: none;
+    }
+
+    .site-main {
+        padding: 20px 16px 48px;
+    }
+}
+
+/* Page headers wrap; tables wider than the screen scroll sideways instead of being cut off. */
+@media (max-width: 900px) {
+    /* Title on its own line, buttons wrapping under it. */
+    .page-header {
+        flex-wrap: wrap;
+        align-items: flex-start;
+        gap: 12px 16px;
+        margin-bottom: 24px;
+    }
+
+    .page-header > * {
+        min-width: 0;
+    }
+
+    .data-table {
+        display: block;
+        max-width: 100%;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+    }
+
+    .data-table th,
+    .obj-table td,
+    .router-table td {
+        white-space: nowrap;
+    }
+}

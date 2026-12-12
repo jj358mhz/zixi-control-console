@@ -78,5 +78,15 @@
 
     {% block content %}{% endblock %}
 </main>
+<script>
+    // On a narrow screen the nav scrolls sideways: bring the current page's link into view.
+    (function () {
+        var nav = document.querySelector(".site-header__nav");
+        var active = nav && nav.querySelector(".site-header__link--active");
+        if (active && nav.scrollWidth > nav.clientWidth) {
+            nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
+        }
+    })();
+</script>
 </body>
 </html>
