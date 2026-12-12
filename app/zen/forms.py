@@ -404,9 +404,14 @@ def _is_secret_key(key: str) -> bool:
 PLAY_TOKEN_RE = re.compile(r"(__s:)[^@\s\"']+@")
 
 
+# A signed token (JWT: three base64url parts, the first a JSON header). ZEN's
+# broadcaster status carries one in `status.version`.
+JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]+")
+
+
 def mask_play_tokens(text: str) -> str:
-    """Text with the token in any zixi:// play link replaced by the mask."""
-    return PLAY_TOKEN_RE.sub(rf"\g<1>{MASK}@", text)
+    """Text with the token in any zixi:// play link, and any JWT, replaced by the mask."""
+    return JWT_RE.sub(MASK, PLAY_TOKEN_RE.sub(rf"\g<1>{MASK}@", text))
 
 
 # A "secret-looking key": "value" pair in JSON-ish text that can't be parsed,

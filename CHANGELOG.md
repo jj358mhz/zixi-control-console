@@ -6,6 +6,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.36] - 2026-12-11
+
+### 🐛 Fixed
+- **Clusters page: Public IP and Outputs were wrong.** ZEN Master's live
+  reply puts the public IP in `status.ip` and the counts in
+  `status.inputs_count` / `outputs_count`, not where the API spec says.
+  The `outputs` list comes back empty while the broadcaster has outputs.
+
+### ✨ Added
+- **Broadcaster table:** Disk (red at 90%+), In · Out bitrate, Version,
+  Uptime, an AgentZ badge, a **ZEN ↗** link to the broadcaster, and its
+  location and network on hover. Public and private IP share one column.
+  All of it comes from the list call the page already makes.
+
+### 🔒 Security
+- Raw views and audit snippets mask anything shaped like a signed token
+  (JWT). ZEN's broadcaster status carries one in `status.version`. The
+  broadcaster Raw view also masks its licence and host id.
+
 ## [0.0.35] - 2026-12-11
 
 ### ✨ Added

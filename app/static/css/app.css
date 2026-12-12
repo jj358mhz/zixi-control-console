@@ -3066,3 +3066,14 @@ textarea.mf__input {
     max-height: 70vh;
     overflow: auto;
 }
+
+.cl-links {
+    display: flex;
+    gap: 10px;
+    margin-top: 2px;
+    font-size: 12px;
+}
+
+.cl-bx td.num {
+    white-space: nowrap;
+}

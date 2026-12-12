@@ -15,7 +15,7 @@ from app.zen import clusters as zc
 from app.zen import mux
 from app.zen.catalog import SOURCE
 from app.zen.client import ZenAPIError
-from app.zen.forms import masked_data
+from app.zen.forms import MASK, masked_data
 from app.zen.sync import apply_row, client_for, sync_account
 
 bp = Blueprint("infra", __name__)
@@ -48,6 +48,18 @@ def clusters():
     )
 
 
+def _masked_bx(row):
+    """A broadcaster reply masked for the page: secrets, tokens, its licence and host id."""
+    data = masked_data(row)
+    for holder in (data, data.get("result") if isinstance(data, dict) else None):
+        st = holder.get("status") if isinstance(holder, dict) else None
+        if isinstance(st, dict):
+            for key in ("license", "hostid"):
+                if st.get(key) not in (None, ""):
+                    st[key] = MASK
+    return data
+
+
 @bp.route("/clusters/<int:account_id>/broadcasters/<int:bx_id>/raw")
 @admin_required
 def broadcaster_raw(account_id: int, bx_id: int):
@@ -61,7 +73,7 @@ def broadcaster_raw(account_id: int, bx_id: int):
     try:
         rows = zc._rows(client.get("/broadcasters"))
         row = next((r for r in rows if r.get("id") == bx_id), None)
-        text = json.dumps(masked_data(row), indent=2, sort_keys=True) if row else ""
+        text = json.dumps(_masked_bx(row), indent=2, sort_keys=True) if row else ""
         replies.append(
             (
                 "GET /broadcasters (its row in the list)",
@@ -78,7 +90,7 @@ def broadcaster_raw(account_id: int, bx_id: int):
         replies.append(
             (
                 f"GET /broadcasters/{bx_id}",
-                json.dumps(masked_data(one), indent=2, sort_keys=True),
+                json.dumps(_masked_bx(one), indent=2, sort_keys=True),
                 None,
             )
         )

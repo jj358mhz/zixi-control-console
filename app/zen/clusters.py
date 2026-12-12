@@ -89,6 +89,15 @@ class Broadcaster:
     inputs: int | None
     outputs: int | None
     ports: list[PortUse] = field(default_factory=list)
+    disk: float | None = None
+    in_bps: float | None = None
+    out_bps: float | None = None
+    up_seconds: float | None = None
+    version: str | None = None
+    agentz: bool | None = None
+    location: str | None = None  # "Ashburn, Virginia, United States · amazon.com Inc."
+    hostname: str | None = None
+    link: str | None = None  # the broadcaster in ZEN Master
 
 
 @dataclass
@@ -141,9 +150,47 @@ def _where(c: dict[str, Any]) -> str:
     return f"{kind} · {c['region']}" if kind != "Manual" and c.get("region") else kind
 
 
+def _count(st: dict[str, Any], key: str) -> int | None:
+    """inputs_count / outputs_count, else the length of the list beside it.
+
+    The live list reply gives the counts; its `outputs` list can be empty while
+    the broadcaster has outputs.
+    """
+    n = _num(st.get(f"{key}_count"))
+    if n is not None:
+        return int(n)
+    rows = st.get(key)
+    return len(rows) if isinstance(rows, list) else None
+
+
+def _version(st: dict[str, Any]) -> str | None:
+    """status.about.version, as ZEN Master's page shows it: 1.18.13.46943 → 18.13.46943."""
+    about = st.get("about") if isinstance(st.get("about"), dict) else {}
+    v = str(about.get("version") or "")
+    if not v:
+        return None
+    parts = v.split(".")
+    return ".".join(parts[1:]) if len(parts) == 4 and parts[0] == "1" else v
+
+
+def _location(b: dict[str, Any]) -> str | None:
+    loc = b.get("location") if isinstance(b.get("location"), dict) else {}
+    ip = loc.get("ip") if isinstance(loc.get("ip"), dict) else {}
+    bits = [str(ip[k]) for k in ("display_name", "isp") if ip.get(k)]
+    return " · ".join(bits) or None
+
+
 def _broadcaster(b: dict[str, Any]) -> Broadcaster:
+    """A broadcaster row from GET /broadcasters.
+
+    Field names come from a live reply, not the API spec: the spec documents
+    `streaming_ip` and status lists, but the reply carries the public IP in
+    `status.ip`, counts in `status.inputs_count` / `outputs_count`, and disk,
+    bitrates (kbps), uptime and version beside them.
+    """
     st = b.get("status") if isinstance(b.get("status"), dict) else {}
-    inputs, outputs = st.get("inputs"), st.get("outputs")
+    in_kbps, out_kbps = _num(st.get("input_kbps")), _num(st.get("output_kbps"))
+    agentz = b.get("agentz_installed")
     return Broadcaster(
         id=b["id"],
         name=str(b.get("name") or f"#{b['id']}"),
@@ -152,12 +199,21 @@ def _broadcaster(b: dict[str, Any]) -> Broadcaster:
         backup=_truthy(b.get("is_backup")),
         maintenance=_truthy(b.get("maintenance")),
         enabled=b.get("is_enabled") is None or _truthy(b.get("is_enabled")),
-        public_ip=b.get("streaming_ip") or None,
-        private_ip=b.get("private_ip") or None,
+        public_ip=st.get("ip") or st.get("source_ip") or b.get("streaming_ip") or None,
+        private_ip=b.get("private_ip") or st.get("private_ip") or None,
         cpu=_num(st.get("cpu")),
         ram=_num(st.get("ram")),
-        inputs=len(inputs) if isinstance(inputs, list) else None,
-        outputs=len(outputs) if isinstance(outputs, list) else None,
+        inputs=_count(st, "inputs"),
+        outputs=_count(st, "outputs"),
+        disk=_num(st.get("disk_space")),
+        in_bps=in_kbps * 1000 if in_kbps is not None else None,
+        out_bps=out_kbps * 1000 if out_kbps is not None else None,
+        up_seconds=_num(st.get("up_time_seconds")),
+        version=_version(st),
+        agentz=None if agentz is None else _truthy(agentz),
+        location=_location(b),
+        hostname=b.get("hostname") or None,
+        link=b.get("object_link") or None,
     )
 
 
