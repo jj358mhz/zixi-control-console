@@ -70,7 +70,8 @@
                 {% for e in p.errors %}<div class="plan__error">{{ e }}</div>{% endfor %}
             </td>
             {% if p.steps %}{% for s in p.steps %}{{ step_cell(s) }}{% endfor %}
-            {% if p.steps|length == 1 %}<td colspan="2" class="muted">Source only: a router input, no channel yet.</td>{% endif %}
+            {% if p.steps|length == 1 %}<td colspan="2" class="muted">Source only: no channel yet.</td>
+            {% elif p.steps|length == 2 %}<td class="muted">No target yet: a feed's channel, waiting for one.</td>{% endif %}
             {% else %}<td colspan="3" class="muted">Not planned until the row's errors are fixed.</td>{% endif %}
         </tr>
         {% endfor %}

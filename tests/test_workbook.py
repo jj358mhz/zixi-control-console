@@ -216,10 +216,12 @@ def test_export_lists_what_isnt_a_path():
         },
         {},
     )
-    # A source on no path is a source-only row (a router input).
+    # A channel with no target is a source + channel row; a source on no channel, source only.
     by_path = {p["path"]: p for p in res.sheets["Paths"]}
-    assert set(by_path) == {"ok", "lonely"}
-    assert by_path["lonely"]["target"] is None and by_path["lonely"]["source_id"] == 3
+    assert set(by_path) == {"ok", "empty", "lonely"}
+    assert by_path["empty"]["channel"] == "empty" and by_path["empty"]["target"] is None
+    assert by_path["empty"]["source"] == "src-1" and by_path["empty"]["channel_id"] == 12
+    assert by_path["lonely"]["channel"] is None and by_path["lonely"]["source_id"] == 3
     assert by_path["ok"]["cluster"] == "#4328"  # no cluster list: shown by id
     joined = "\n".join(res.skipped)
     for words in (
@@ -227,7 +229,6 @@ def test_export_lists_what_isnt_a_path():
         "Target unassigned: not on a pass-through channel",
         "Target from-file: its channel has file source",
         "Source file-1: file sources aren't paths yet",
-        "Channel empty: no SRT target",
         "Channel abr: adaptive channels",
     ):
         assert words in joined

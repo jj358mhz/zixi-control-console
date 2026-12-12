@@ -226,14 +226,15 @@ SHEETS: dict[str, list[Column]] = {
         Column(
             "channel",
             "Channel name",
-            "Pass-through channel. Unique among channels. Blank, with Target name blank: "
-            "the row is a source only (a router input).",
+            "Pass-through channel. Unique among channels. Blank: the row is a source only "
+            "(Target name blank too).",
             width=24,
         ),
         Column(
             "target",
             "Target name",
-            "Unique among targets. Blank, with Channel name blank: source only.",
+            "Unique among targets. Blank: the source and channel wait for a target, e.g. a "
+            "feed that targets are moved onto.",
             width=24,
         ),
         Column(
@@ -378,8 +379,9 @@ GUIDE = [
     ("What each sheet is", "h"),
     ("Paths — one row per signal path: source → pass-through channel → SRT target.", None),
     (
-        "A Paths row with Channel name and Target name blank is a source only: a router input "
-        "with no channel yet. Use it for feeds that are switched onto channels later.",
+        "A Paths row may stop early. Target name blank: the source and its channel, waiting "
+        "for targets to be moved onto it (one channel per feed). Channel name blank too: the "
+        "source only.",
         None,
     ),
     (
@@ -842,7 +844,35 @@ def export_rows(
                 }
             )
 
-    # Sources on no path: source-only rows (router inputs waiting for a channel).
+    # Channels with no target: source + channel rows (a feed's channel, waiting for targets).
+    for ch in channels:
+        if ch.get("id") in used_channels:
+            continue
+        src = by_source.get(_primary_source_id(ch))
+        if src is None or source_family(src) is None:
+            kind = (src or {}).get("type") or "no"
+            skipped.append(f"Channel {ch.get('name')}: no target, and {kind} source")
+            continue
+        used_channels.add(ch["id"])
+        used_sources.add(src["id"])
+        full.append(
+            {
+                "path": ch.get("name"),
+                **_source_cells(src, cluster_names, bx_names, pid_names),
+                "channel": ch.get("name"),
+                "channel_broadcaster": next(
+                    (
+                        k
+                        for k, v in CHANNEL_BROADCASTER_CHOICES.items()
+                        if v == ch.get("target_broadcaster_id")
+                    ),
+                    None,
+                ),
+                "channel_id": ch["id"],
+            }
+        )
+
+    # Sources on no channel: source-only rows.
     for s in sources:
         if s.get("id") in used_sources:
             continue
@@ -881,9 +911,6 @@ def export_rows(
             paths.append(row)
     paths.sort(key=lambda r: (r["cluster"], str(r["path"])))
 
-    for c in channels:
-        if c.get("id") not in used_channels:
-            skipped.append(f"Channel {c.get('name')}: no SRT target on it")
     for key, rows in channel_groups.items():
         if key != "delivery":
             skipped.extend(

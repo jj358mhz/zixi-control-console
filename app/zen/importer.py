@@ -889,13 +889,11 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
         for c in SHEETS["Paths"]:
             if c.required and v.get(c.key) is None:
                 errs.append(f"{c.header} is required")
-        # Channel and target come together; with neither, the row is a source only.
-        has_target = v.get("channel") is not None and v.get("target") is not None
-        if (v.get("channel") is None) != (v.get("target") is None):
-            errs.append(
-                "Channel name and Target name go together: fill both, or leave both blank "
-                "for a source-only row"
-            )
+        # A row is a source, a source and its channel, or a whole path.
+        has_channel = v.get("channel") is not None
+        has_target = has_channel and v.get("target") is not None
+        if v.get("target") is not None and not has_channel:
+            errs.append("a target needs a Channel name")
         elif has_target and v.get("target_port") is None:
             errs.append("Target port is required")
         if v.get("path"):
@@ -949,7 +947,7 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
         # Source and channel: several rows may share one, if they agree.
         step_errs: list[str] = []
         shared: dict[str, Step] = {}
-        for kind in ("source", "channel") if has_target else ("source",):
+        for kind in ("source", "channel") if has_channel else ("source",):
             name = eff[kind]
             prior = seen[kind].get(name)
             if prior:
@@ -990,7 +988,7 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
                     src.body.get("multicast_address"),
                 )
             )
-        if not has_target:
+        if not has_channel:
             plan.steps = [src]
             errs.extend(step_errs)
             continue
@@ -1012,6 +1010,10 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
             else:
                 ch = ch_real = _plan_channel(eff, channels.get(eff["channel"]), src_real, res)
             seen["channel"][eff["channel"]] = (row.number, eff, ch)
+        if not has_target:
+            plan.steps = [src, ch]
+            errs.extend(step_errs)
+            continue
         if eff["target"] in seen_target:
             tg = Step("target", eff["target"])
             tg.fail(f"target name repeats row {seen_target[eff['target']]}")
