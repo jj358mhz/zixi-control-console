@@ -636,9 +636,9 @@ def test_source_only_row_plans_just_the_source():
     assert p.counts()["source"]["create"] == 3 and p.counts()["target"]["create"] == 1
 
 
-def test_channel_and_target_go_together():
-    (one,) = plan(book([path(1, target=None)])).paths
-    assert "go together" in " ".join(one.errors)
+def test_a_target_needs_a_channel_and_a_port():
+    (one,) = plan(book([path(1, channel=None)])).paths
+    assert "a target needs a Channel name" in one.errors
     (two,) = plan(book([path(1, target_port=None)])).paths
     assert "Target port is required" in two.errors
 
@@ -781,4 +781,71 @@ def test_plan_page_shows_a_source_only_row(admin_client, account, zen):
         content_type="multipart/form-data",
     )
     html = resp.get_data(as_text=True)
-    assert resp.status_code == 200 and "Source only: a router input" in html
+    assert resp.status_code == 200 and "Source only: no channel yet" in html
+
+
+# ---- one channel per feed: source + channel rows (v0.0.30) --------------------------------
+
+
+def feed(n, **kw):
+    row = path(n, channel=f"SRC-{n}-CH", target=None, target_port=None, target_passphrase=None)
+    return {**row, **kw}
+
+
+def test_source_and_channel_row_plans_both():
+    p = plan(book([feed(1), feed(2)]))
+    assert p.ok, [x.errors for x in p.paths]
+    first = p.paths[0]
+    assert [s.kind for s in first.steps] == ["source", "channel"]
+    assert first.steps[1].body["sources"] == [{"source_id": None, "primary": True}]
+    assert p.counts()["channel"]["create"] == 2 and p.counts()["target"]["create"] == 0
+
+
+def test_targets_start_on_a_feeds_channel():
+    # Slicers start on the ABC feed's channel; the other feeds' channels wait for them.
+    slicers = [
+        path(
+            n,
+            path=f"slce{n}",
+            source="SRC-1",
+            source_port=40001,
+            channel="SRC-1-CH",
+            target=f"SLCE{n}",
+        )
+        for n in (1, 2)
+    ]
+    p = plan(book([feed(1), *slicers, feed(3)]))
+    assert p.ok, [x.errors for x in p.paths]
+    counts = p.counts()
+    assert counts["source"]["create"] == 2 and counts["channel"]["create"] == 2
+    assert counts["target"]["create"] == 2
+
+
+def test_feed_rows_sharing_a_channel_must_agree():
+    p = plan(book([feed(1), feed(9, source="SRC-OTHER", channel="SRC-1-CH")]))
+    by = {x.path: x for x in p.paths}
+    assert "channel “SRC-1-CH” also on row 3 with different source" in " ".join(by["p9"].errors)
+
+
+def test_plan_page_shows_a_feed_channel_row(admin_client, account, zen):
+    data = wbk.build(
+        {
+            "Paths": [
+                {
+                    "path": "cbs",
+                    "cluster": "us-east",
+                    "source": "CBS-IN",
+                    "source_port": 40020,
+                    "source_broadcaster": "bx-1",
+                    "channel": "CBS-CHANNEL",
+                }
+            ],
+            "Defaults": [{**DEFAULTS, "cluster": "us-east", "tags": "ops"}],
+        }
+    )
+    resp = admin_client.post(
+        "/admin/workbook/plan",
+        data={"account_id": account.id, "workbook": (io.BytesIO(data), "w.xlsx")},
+        content_type="multipart/form-data",
+    )
+    assert "No target yet" in resp.get_data(as_text=True)

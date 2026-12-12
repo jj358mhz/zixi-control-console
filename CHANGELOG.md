@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.30] - 2026-12-11
+
+### ✨ Added
+- **Workbook: one channel per feed.** A Paths row with **Target name**
+  blank now plans the source **and its channel**, as Zixi recommends for
+  routing: each feed (ABC, FOX, CBS, …) gets its own pass-through channel,
+  and targets such as slicers are moved between those channels
+  (Targets → Assign to channel). Rows with targets start them on a feed's
+  channel. Feed rows that share a channel must agree on its source.
+- **Export** writes a channel with no target as a source + channel row,
+  instead of listing it as not exported.
+
+### 🔧 Changed
+- A row is now a source; a source and channel; or a source, channel and
+  target. A target without a channel is an error. Leaving Channel name
+  blank still means source only.
+
 ## [0.0.29] - 2026-12-11
 
 ### ✨ Added
