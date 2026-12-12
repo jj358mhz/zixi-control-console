@@ -1,9 +1,13 @@
-"""The router: sources as inputs, pass-through channels as destinations.
+"""The router, two ways.
 
-A take sets which source feeds a pass-through channel
-(PUT /channels/passthrough/{id} with one primary source). The channel's
-targets are never touched: in this system each destination's targets are
-fixed paths (SRT target → CSL slicer), so a destination is named by them.
+By channel: sources are inputs, pass-through channels are destinations. A
+take sets which source feeds a channel (PUT /channels/passthrough/{id} with
+one primary source); the channel's targets stay put.
+
+By target (one channel per feed, as Zixi recommends): each feed has its own
+pass-through channel, named after it, and targets such as slicers are the
+outputs. A take moves a target to a feed's channel
+(PUT /targets/assignToChannel); the channels' sources stay put.
 """
 
 from __future__ import annotations
@@ -18,12 +22,15 @@ from app.objects.service import (
     AccessDenied,
     Outcome,
     _audit,
+    assign_targets_to_channel,
     can_access,
+    channel_of,
     objects_query,
     related_index,
+    sources_of,
     targets_of,
 )
-from app.zen.catalog import CHANNEL, SOURCE, TARGET
+from app.zen.catalog import ASSIGNABLE_TARGET_SUBTYPES, CHANNEL, SOURCE, TARGET
 from app.zen.client import ZenAPIError
 from app.zen.sync import apply_row, client_for
 
@@ -57,10 +64,11 @@ class Destination:
         return self.channel.is_enabled and self.channel.status in ("good", "warning")
 
 
-def _locks(channel_ids: list[int]) -> dict[int, RouteLock]:
-    if not channel_ids:
+def _locks(object_ids: list[int]) -> dict[int, RouteLock]:
+    """Locks by console object id: a channel's (by channel) or a target's (by target)."""
+    if not object_ids:
         return {}
-    rows = db.session.query(RouteLock).filter(RouteLock.channel_id.in_(channel_ids))
+    rows = db.session.query(RouteLock).filter(RouteLock.channel_id.in_(object_ids))
     return {lock.channel_id: lock for lock in rows}
 
 
@@ -192,3 +200,99 @@ def unlock(user: User, channel: ZenObject) -> Outcome:
     _audit(user, channel, "route unlock", None, "", False)
     db.session.commit()
     return Outcome(True, "unlock", "Unlocked.")
+
+
+# ---- by target: outputs moved between feed channels --------------------------------
+
+
+@dataclass
+class Output:
+    target: ZenObject
+    channel: ZenObject | None  # the feed it's on now
+    source: ZenObject | None  # that channel's primary source
+    lock: RouteLock | None
+
+    @property
+    def id(self) -> int:
+        return self.target.id
+
+    @property
+    def on_air(self) -> bool:
+        return self.target.is_enabled and self.target.status in ("good", "warning")
+
+
+@dataclass
+class Feed:
+    channel: ZenObject
+    source: ZenObject | None
+
+    @property
+    def label(self) -> str:
+        return f"{self.channel.name} ← {self.source.name}" if self.source else self.channel.name
+
+
+def _primary(channel: ZenObject, index) -> ZenObject | None:
+    primary = channel.relations.get("primary_source_id")
+    found = index.get((channel.account_id, SOURCE, primary), []) if primary is not None else []
+    return found[0] if found else (sources_of(channel, index) or [None])[0]
+
+
+def build_outputs(user: User, account_id: int | None = None) -> list[Output]:
+    """Every target that can move between pass-through channels, by account then name."""
+    everything = objects_query(user).all()
+    if account_id is not None:
+        everything = [o for o in everything if o.account_id == account_id]
+    index = related_index(everything)
+    targets = sorted(
+        (o for o in everything if o.kind == TARGET and o.subtype in ASSIGNABLE_TARGET_SUBTYPES),
+        key=lambda t: (t.account.label, t.name.lower()),
+    )
+    locks = _locks([t.id for t in targets])
+    out = []
+    for t in targets:
+        ch = channel_of(t, index)
+        if ch is not None and ch.subtype != ROUTABLE_SUBTYPE:
+            continue  # on an adaptive or other channel: not this router's business
+        out.append(Output(t, ch, _primary(ch, index) if ch else None, locks.get(t.id)))
+    return out
+
+
+def feeds_for(user: User) -> dict[int, list[Feed]]:
+    """Router inputs by account id: pass-through channels with their source, by name."""
+    everything = objects_query(user).all()
+    index = related_index(everything)
+    by_account: dict[int, list[Feed]] = {}
+    channels = (o for o in everything if o.kind == CHANNEL and o.subtype == ROUTABLE_SUBTYPE)
+    for c in sorted(channels, key=lambda c: c.name.lower()):
+        by_account.setdefault(c.account_id, []).append(Feed(c, _primary(c, index)))
+    return by_account
+
+
+def output(user: User, target: ZenObject) -> Output:
+    return next(o for o in build_outputs(user, target.account_id) if o.id == target.id)
+
+
+def take_output(user: User, target: ZenObject, channel: ZenObject, *, dry_run: bool) -> Outcome:
+    """Move a target to a feed's pass-through channel. Commits."""
+    if not can_access(user, target.account):
+        raise AccessDenied
+    if target.kind != TARGET or target.subtype not in ASSIGNABLE_TARGET_SUBTYPES:
+        return Outcome(False, "take", "This target can't be moved between channels.")
+    if (
+        channel.kind != CHANNEL
+        or channel.subtype != ROUTABLE_SUBTYPE
+        or not channel.is_active
+        or channel.account_id != target.account_id
+    ):
+        return Outcome(False, "take", "Pick a pass-through channel from the same ZEN account.")
+    out = output(user, target)
+    if out.lock is not None:
+        return Outcome(False, "take", f"Locked by {out.lock.user_email}.")
+    if out.channel is not None and out.channel.id == channel.id:
+        return Outcome(True, "take", f"Already on {channel.name}.")
+    result = assign_targets_to_channel(user, [target], channel, dry_run=dry_run)
+    if result.ok and not result.dry_run:
+        return Outcome(True, "take", f"On {channel.name}.", status_code=result.status_code)
+    return Outcome(
+        result.ok, "take", result.message, status_code=result.status_code, dry_run=result.dry_run
+    )

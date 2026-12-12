@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% import "router/_out_cells.html" as cells with context %}
+{% block title_suffix %} — Router by target{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Router</h1>
+        <p class="muted page-header__sub">Pick a feed for an output, then <strong>Take</strong>. Outputs are
+            targets (e.g. slicers); feeds are pass-through channels, one per source. Take moves the target to
+            the feed's channel; the feeds themselves don't change.</p>
+    </div>
+    <div class="page-header__controls">
+        <input type="search" class="input obj-filter-input" id="out-filter" placeholder="Filter outputs…"
+               aria-label="Filter outputs">
+        <label class="checkbox-row" style="font-size: 13px;"
+               title="Takes are recorded in the audit log but not sent to ZEN Master">
+            <input type="checkbox" id="global-dry-run">
+            Dry-run mode
+        </label>
+        <input type="hidden" name="dry_run" value="0" id="global-dry-run-value">
+    </div>
+</div>
+
+{% with mode = 'targets' %}{% include "router/_tabs.html" %}{% endwith %}
+
+{% for account in accounts %}
+{% set outs = by_account.get(account.id, []) %}
+<section class="account-section router-section" id="section-{{ account.id }}">
+    <div class="account-section__header">
+        <h2 class="account-section__title">{{ account.label }}
+            <span class="account-section__count">({{ outs|length }})</span></h2>
+    </div>
+    <span hx-get="{{ url_for('router.poll_targets', account_id=account.id) }}" hx-trigger="every 30s"
+          hx-swap="none" aria-hidden="true"></span>
+    <div class="account-section__body">
+        {% if outs %}
+        <table class="data-table router-table">
+            <thead><tr>
+                <th class="route-lock"><span class="sr-only">Lock</span></th>
+                <th>Output<span class="th-zixi">target</span></th>
+                <th>Tally<span class="th-zixi">target status</span></th>
+                <th>On air<span class="th-zixi">feed channel ← source</span></th>
+                <th>Preset<span class="th-zixi">next feed</span></th>
+                <th></th>
+            </tr></thead>
+            <tbody>
+            {% for o in outs %}{{ cells.row(o, feeds.get(account.id, [])) }}{% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="muted section-empty">No targets that can move between pass-through channels.</p>
+        {% endif %}
+    </div>
+</section>
+{% else %}
+<p class="muted">No ZEN accounts yet.</p>
+{% endfor %}
+
+{% include "objects/_confirm_modal.html" %}
+<script>
+    document.getElementById("out-filter").addEventListener("input", function (e) {
+        var q = e.target.value.trim().toLowerCase();
+        document.querySelectorAll("tr[data-search]").forEach(function (row) {
+            row.hidden = q !== "" && row.dataset.search.indexOf(q) === -1;
+        });
+    });
+</script>
+{% endblock %}
+
+{% block extra_head %}
+<script src="{{ url_for('static', filename='js/objects.js') }}"></script>
+<script src="{{ url_for('static', filename='js/router.js') }}" defer></script>
+{% endblock %}

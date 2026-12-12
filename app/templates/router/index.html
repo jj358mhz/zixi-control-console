@@ -19,6 +19,8 @@
     </div>
 </div>
 
+{% with mode = 'channels' %}{% include "router/_tabs.html" %}{% endwith %}
+
 {% for account in accounts %}
 {% set dests = by_account.get(account.id, []) %}
 <section class="account-section router-section" id="section-{{ account.id }}">

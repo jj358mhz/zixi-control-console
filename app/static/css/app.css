@@ -3041,3 +3041,13 @@ textarea.mf__input {
     margin: 0 0 8px;
     font-size: 13px;
 }
+
+.cl-hidden {
+    border-left: 3px solid var(--st-warning);
+    margin-bottom: 16px;
+    font-size: 13px;
+}
+
+.cl-hidden p {
+    margin: 0;
+}

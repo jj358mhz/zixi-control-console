@@ -24,6 +24,7 @@ CACHE_SECONDS = 60
 _CACHE: dict[int, tuple[ClusterPage, float]] = {}
 
 STATUSES = ("good", "warning", "bad", "pending", "disabled")
+HIDDEN = "not listed for this API key"
 
 
 def _rows(reply: Any) -> list[dict[str, Any]]:
@@ -109,6 +110,7 @@ class Cluster:
     target_ports: list[PortUse] = field(default_factory=list)
     feeds: list[Feed] = field(default_factory=list)
     loose_sources: list[Ref] = field(default_factory=list)  # on no channel
+    hidden: bool = False  # known only from objects on it: the API key can't see the cluster
 
     @property
     def bx_ports(self) -> int:
@@ -125,6 +127,13 @@ class ClusterPage:
     clusters: list[Cluster]
     fetched_at: float
     unclustered_bx: list[Broadcaster] = field(default_factory=list)
+
+    @property
+    def hidden(self) -> bool:
+        """Some clusters or broadcasters are in use but ZEN didn't list them for this key."""
+        return any(
+            c.hidden or any(b.state == HIDDEN for b in c.broadcasters) for c in self.clusters
+        )
 
 
 def _where(c: dict[str, Any]) -> str:
@@ -202,6 +211,39 @@ def build(
         bx_by_id[view.id] = view
         cluster = by_cluster.get(b.get("broadcaster_cluster_id"))
         (cluster.broadcasters if cluster else unclustered).append(view)
+
+    # Clusters and broadcasters that objects use but ZEN didn't list: the API
+    # key's role can't see them. Shown by id, so ports and feeds still add up.
+    def placeholder_cluster(cid: Any) -> Cluster | None:
+        if not isinstance(cid, int) or cid <= 0:
+            return None
+        if cid not in by_cluster:
+            by_cluster[cid] = Cluster(cid, f"#{cid}", "unknown", HIDDEN, None, None, hidden=True)
+        return by_cluster[cid]
+
+    for row in [*sources, *channel_groups.get("delivery", [])]:
+        placeholder_cluster(row.get("broadcaster_cluster_id"))
+    for s in sources:
+        bid = s.get("target_broadcaster_id")
+        cluster = by_cluster.get(s.get("broadcaster_cluster_id"))
+        if isinstance(bid, int) and bid > 0 and bid not in bx_by_id and cluster is not None:
+            view = Broadcaster(
+                bid,
+                f"#{bid}",
+                "unknown",
+                HIDDEN,
+                False,
+                False,
+                True,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            bx_by_id[bid] = view
+            cluster.broadcasters.append(view)
 
     # Listening sources hold a port on their named broadcaster.
     src_by_id = {s["id"]: s for s in sources if s.get("id") is not None}
