@@ -24,10 +24,10 @@ from typing import Any
 
 from app.zen.client import ZenAPIError
 from app.zen.forms import masked_text
-from app.zen.importer import CREATE, ERROR, UNCHANGED, UPDATE, Plan, Step
+from app.zen.importer import CREATE, ERROR, KINDS, UNCHANGED, UPDATE, Plan, Step
 
 WORKERS = 4
-KINDS = ("source", "channel", "target")
+PATH_KINDS = ("source", "channel", "target")
 
 # Outcomes, as stored on ApplyItem.
 CREATED, UPDATED, SAME, SKIPPED, FAILED = "created", "updated", "unchanged", "skipped", "failed"
@@ -37,8 +37,29 @@ _SCHEMAS = Path(__file__).with_name("form_schemas.json")
 _UPDATE_SCHEMA = {"source": "source", "channel": "channel:passthrough", "target": "target:srt"}
 
 
+# PUT /clusters/manual/{id} and PUT /broadcasters/{id} (no form schema for these).
+_INFRA_UPDATE = {
+    "cluster": frozenset(
+        {"name", "resource_tag_ids", "auth_mode", "auth_param", "dtls", "http_streaming_port"}
+    ),
+    "broadcaster": frozenset(
+        {
+            "name",
+            "is_backup",
+            "api_user",
+            "api_password",
+            "remote_access_key_id",
+            "private_ip",
+            "streaming_ip",
+        }
+    ),
+}
+
+
 @cache
 def _update_fields(kind: str) -> frozenset[str]:
+    if kind in _INFRA_UPDATE:
+        return _INFRA_UPDATE[kind]
     spec = json.loads(_SCHEMAS.read_text())["update"][_UPDATE_SCHEMA[kind]]
     return frozenset(f["name"] for f in spec["fields"])
 
@@ -62,6 +83,10 @@ def zen_reason(err: ZenAPIError) -> str:
 
 
 def create_path(step: Step) -> str:
+    if step.kind == "cluster":
+        return "/clusters/manual"
+    if step.kind == "broadcaster":
+        return "/broadcasters"
     if step.kind == "channel":
         return "/channels/passthrough"
     if step.kind == "target":
@@ -74,6 +99,8 @@ def create_path(step: Step) -> str:
 
 def update_path(step: Step) -> str:
     return {
+        "cluster": f"/clusters/manual/{step.zen_id}",
+        "broadcaster": f"/broadcasters/{step.zen_id}",
         "source": f"/sources/{step.zen_id}",
         "channel": f"/channels/passthrough/{step.zen_id}",
         "target": f"/targets/srt/{step.zen_id}",
@@ -106,6 +133,11 @@ def _unique_steps(plan: Plan):
     """Each object once (its first row), with what it depends on, by kind."""
     steps: dict[str, dict[str, tuple[Step, int]]] = {k: {} for k in KINDS}
     needs: dict[tuple[str, str], tuple[str, str]] = {}
+    for p in plan.infra:
+        for s in p.steps:
+            steps[s.kind].setdefault(s.name, (s, p.row))
+            if s.kind == "broadcaster" and s.body.get("broadcaster_cluster_id") is None:
+                needs[("broadcaster", s.name)] = ("cluster", p.cluster)
     for p in plan.paths:
         by_kind = {s.kind: s for s in p.steps}
         for s in p.steps:
@@ -120,6 +152,8 @@ def _unique_steps(plan: Plan):
 
 def _body(step: Step, dep_id: int | None) -> dict[str, Any]:
     body = dict(step.body)
+    if step.kind == "broadcaster" and dep_id is not None:
+        body["broadcaster_cluster_id"] = dep_id
     if step.kind == "channel":
         body["sources"] = [{"source_id": dep_id, "primary": True}]
     elif step.kind == "target":
@@ -239,7 +273,7 @@ def run(
 
     for p in plan.paths:
         by_kind = {s.kind: s.name for s in p.steps}
-        out.rows[p.row] = [ids.get((k, by_kind[k])) if k in by_kind else None for k in KINDS]
+        out.rows[p.row] = [ids.get((k, by_kind[k])) if k in by_kind else None for k in PATH_KINDS]
     return out
 
 
@@ -249,7 +283,10 @@ def fingerprint(plan: Plan) -> str:
 
     shape = [
         (p.row, p.action, [(s.kind, s.name, s.action, s.zen_id) for s in p.steps])
-        for p in sorted(plan.paths, key=lambda p: p.row)
+        for p in [
+            *sorted(plan.infra, key=lambda p: p.row),
+            *sorted(plan.paths, key=lambda p: p.row),
+        ]
     ]
     return hashlib.sha256(json.dumps([shape, plan.problems]).encode()).hexdigest()[:16]
 

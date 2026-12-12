@@ -76,6 +76,17 @@ SOURCE_BROADCASTER_CHOICES = {
 }
 CHANNEL_BROADCASTER_CHOICES = {"Any": 0, "Primary only": -2, "Backup only": -3}
 
+# Manual clusters: how broadcasters authorise connections, and DTLS (POST /clusters/manual).
+AUTH_MODES = {
+    "ZEN Master": "zen",
+    "Global password": "password",
+    "Free for all": "ffa",
+    "Manual": "custom",
+}
+DTLS_MODES = {"Clear only": 0, "Dual mode": 1, "DTLS only": 2}
+BROADCASTER_ROLES = {"Primary": False, "Backup": True}  # is_backup
+DEFAULT_HTTP_PORT = 7777
+
 LISTS: dict[str, list[str]] = {
     "SourceModes": list(SOURCE_MODES),
     "TargetModes": list(TARGET_MODES),
@@ -84,6 +95,9 @@ LISTS: dict[str, list[str]] = {
     "ClusterTypes": CLUSTER_TYPES,
     "SourceBroadcasters": list(SOURCE_BROADCASTER_CHOICES),
     "ChannelBroadcasters": list(CHANNEL_BROADCASTER_CHOICES),
+    "AuthModes": list(AUTH_MODES),
+    "DtlsModes": list(DTLS_MODES),
+    "BroadcasterRoles": list(BROADCASTER_ROLES),
 }
 
 
@@ -344,6 +358,46 @@ SHEETS: dict[str, list[Column]] = {
         Column(
             "region", "AWS region", "Cloud clusters only: the region, e.g. us-east-1.", width=14
         ),
+        Column(
+            "tags",
+            "Access tags",
+            "Manual clusters the console creates: tag names, comma-separated (at least one).",
+            width=20,
+        ),
+        Column(
+            "dns_prefix",
+            "DNS prefix",
+            "Manual: unique name ZEN uses for the cluster's address. Blank: from the cluster "
+            "name, e.g. mxc-ingest-001.",
+            width=18,
+        ),
+        Column(
+            "auth_mode",
+            "Auth mode",
+            "Manual: how broadcasters authorise connections. Blank: ZEN Master.",
+            choices="AuthModes",
+            width=16,
+        ),
+        Column(
+            "auth_password",
+            "Global password",
+            "Manual, Auth mode Global password only. Never exported.",
+            kind="secret",
+        ),
+        Column(
+            "dtls",
+            "DTLS",
+            "Manual: required. Clear only, Dual mode or DTLS only (broadcasters 12.2+).",
+            choices="DtlsModes",
+            width=12,
+        ),
+        Column(
+            "http_port",
+            "HTTP streaming port",
+            f"Manual: must match the broadcasters. Blank: {DEFAULT_HTTP_PORT}.",
+            kind="int",
+            width=12,
+        ),
         Column("notes", "Notes", "Free text.", width=30),
         Column("id", "ZEN cluster ID", "Filled by export. Don't edit.", kind="zen_id", width=12),
     ],
@@ -352,6 +406,31 @@ SHEETS: dict[str, list[Column]] = {
         Column("name", "Broadcaster", "Broadcaster name in ZEN.", True, width=22),
         Column("public_ip", "Public IP / host", "Where senders and receivers reach it.", width=20),
         Column("private_ip", "Private IP", "Inside the VPC or LAN.", width=16),
+        Column(
+            "role",
+            "Role",
+            "Primary takes streams; Backup takes them only when primaries can't. Blank: Primary.",
+            choices="BroadcasterRoles",
+            width=10,
+        ),
+        Column(
+            "api_user",
+            "API user",
+            "Manual clusters: the broadcaster's local admin user ZEN logs in with.",
+            width=14,
+        ),
+        Column(
+            "api_password",
+            "API password",
+            "That user's password. Blank: unchanged for an existing broadcaster. Never exported.",
+            kind="secret",
+        ),
+        Column(
+            "remote_access",
+            "Remote access key",
+            "Name of the ZEN remote access key for the broadcaster's SSH tunnel.",
+            width=18,
+        ),
         Column("notes", "Notes", "Free text.", width=30),
         Column(
             "id", "ZEN broadcaster ID", "Filled by export. Don't edit.", kind="zen_id", width=12
@@ -933,25 +1012,41 @@ def export_rows(
                 f"Channel {c.get('name')}: {key} channels aren't paths yet" for c in rows
             )
 
-    cluster_rows = [
-        {
-            "name": c.get("name"),
-            "type": cluster_type(c),
-            "region": c.get("region") or None,
-            "id": c.get("id"),
-        }
-        for c in sorted(clusters, key=lambda c: str(c.get("name")))
-    ]
-    bx_rows = [
-        {
-            "cluster": cluster_names.get(b.get("broadcaster_cluster_id")),
-            "name": b.get("name"),
-            "public_ip": b.get("public_ip") or b.get("streaming_ip") or None,
-            "private_ip": b.get("private_ip") or None,
-            "id": b.get("id"),
-        }
-        for b in sorted(broadcasters, key=lambda b: str(b.get("name")))
-    ]
+    def label(choices: dict[str, Any], value: Any) -> str | None:
+        return next((k for k, v in choices.items() if v == value), None)
+
+    remote_names = _names(lookups.get("remote_access", []))
+    cluster_rows = []
+    for c in sorted(clusters, key=lambda c: str(c.get("name"))):
+        manual = cluster_type(c) == "Manual"
+        cluster_rows.append(
+            {
+                "name": c.get("name"),
+                "type": cluster_type(c),
+                "region": c.get("region") or None,
+                "tags": _tag_names(c),
+                "dns_prefix": c.get("dns_prefix") or None,
+                "auth_mode": label(AUTH_MODES, c.get("auth_mode")) if manual else None,
+                "dtls": label(DTLS_MODES, c.get("dtls")) if manual else None,
+                "http_port": c.get("http_streaming_port") if manual else None,
+                "id": c.get("id"),
+            }
+        )
+    bx_rows = []
+    for b in sorted(broadcasters, key=lambda b: str(b.get("name"))):
+        st = b.get("status") if isinstance(b.get("status"), dict) else {}
+        bx_rows.append(
+            {
+                "cluster": cluster_names.get(b.get("broadcaster_cluster_id")),
+                "name": b.get("name"),
+                "public_ip": b.get("streaming_ip") or st.get("ip") or None,
+                "private_ip": b.get("private_ip") or None,
+                "role": "Backup" if b.get("is_backup") in (True, 1, "1") else "Primary",
+                "api_user": b.get("api_user") or None,
+                "remote_access": remote_names.get(b.get("remote_access_key_id")),
+                "id": b.get("id"),
+            }
+        )
     return Export(
         sheets={
             "Paths": paths,
@@ -971,7 +1066,13 @@ def export_account(client: Any, label: str) -> tuple[bytes, Export]:
     from app.zen.forms import LOOKUP_PATHS
 
     lookups = {}
-    for key in ("clusters", "broadcasters", "event_profiles", "pid_mapping_profiles"):
+    for key in (
+        "clusters",
+        "broadcasters",
+        "event_profiles",
+        "pid_mapping_profiles",
+        "remote_access",
+    ):
         try:
             lookups[key] = _rows(client.get(LOOKUP_PATHS[key]))
         except Exception:  # noqa: BLE001 - ids show as #123 instead of names

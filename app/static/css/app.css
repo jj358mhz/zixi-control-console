@@ -2793,7 +2793,8 @@ textarea.mf__input {
 .plan:has(#pf-error:checked) .plan__row:not([data-action="error"]),
 .plan:has(#pf-create:checked) .plan__row:not([data-action="create"]),
 .plan:has(#pf-update:checked) .plan__row:not([data-action="update"]),
-.plan:has(#pf-unchanged:checked) .plan__row:not([data-action="unchanged"]) {
+.plan:has(#pf-unchanged:checked) .plan__row:not([data-action="unchanged"]),
+.plan:has(#pf-waits:checked) .plan__row:not([data-action="waits"]) {
     display: none;
 }
 
@@ -3149,4 +3150,16 @@ textarea.mf__input {
 
 .run__badge--unchanged {
     color: var(--text-dim);
+}
+
+.plan__infra {
+    margin: 24px 0;
+}
+
+.plan__waits {
+    color: var(--st-pending);
+}
+
+.plan__total--waits .plan__num {
+    color: var(--st-pending);
 }

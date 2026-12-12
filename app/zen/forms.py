@@ -48,6 +48,7 @@ LOOKUP_PATHS = {
     "transcoding_profiles": "/transcoding_profiles",
     "aws_accounts": "/aws_accounts",
     "pid_mapping_profiles": "/pid_mapping",
+    "remote_access": "/remote_access",
 }
 LOOKUP_TTL_SECONDS = 60
 

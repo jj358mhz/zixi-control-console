@@ -526,7 +526,7 @@ def workbook_apply():
             upload=row if plan.ok else None,
             fingerprint=applier.fingerprint(plan),
         )
-    total = sum(1 for p in plan.paths for s in p.steps if s.shared_with is None)
+    total = sum(1 for p in [*plan.infra, *plan.paths] for s in p.steps if s.shared_with is None)
     run = ApplyRun(
         upload_id=row.id,
         account_id=account.id,

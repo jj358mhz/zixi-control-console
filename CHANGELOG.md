@@ -6,6 +6,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.40] - 2026-12-11
+
+### ✨ Added
+- **Workbook: manual clusters and their broadcasters** (#32). The
+  **Clusters** and **Broadcasters** sheets are now planned and applied,
+  not just reference.
+  - **New Clusters columns:** Access tags, DNS prefix, Auth mode, Global
+    password, DTLS, HTTP streaming port.
+  - **New manual clusters:**
+    - DNS prefix comes from the name if blank, and is checked for
+      uniqueness.
+    - Auth mode defaults to ZEN Master, and the HTTP port to 7777.
+    - **DTLS and at least one tag are required.**
+  - **Existing clusters:** manual ones are updated when tags, auth mode,
+    DTLS or port differ. Cloud ones (AWS, GCP, Azure, Linode) are only
+    checked to exist, and missing ones are reported as created in ZEN
+    Master.
+  - **New Broadcasters columns:** Role (Primary/Backup), API user, API
+    password, Remote access key (by name from ZEN's list).
+    - A new broadcaster needs all three of the user, password and key.
+    - Existing ones are updated when their IPs, role, user, password or
+      key differ.
+    - ZEN can't move a broadcaster between clusters, so that's an error.
+- **Paths that wait.** A path on a cluster or broadcaster the same
+  workbook creates shows as **Waits**, not an error. Apply creates the
+  clusters and broadcasters first, then you plan again to add those
+  paths.
+- **Apply order:** clusters, then broadcasters (pointing at the new
+  cluster's id), then sources, channels and targets.
+- **Export** fills the new cluster and broadcaster columns. API and global
+  passwords are never exported.
+
+### 🔧 Changed
+- A workbook without Clusters or Broadcasters sheets still plans.
+
 ## [0.0.39] - 2026-12-11
 
 ### 🐛 Fixed
