@@ -6,6 +6,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.31] - 2026-12-11
+
+### ✨ Added
+- **Clusters page** (nav → Clusters). Read-only, read from ZEN Master and
+  kept for 60 s, with a **Refresh** button. Per cluster:
+  - **Broadcasters:** status, primary or backup, maintenance, public and
+    private IP, CPU, RAM, input and output counts.
+  - **Ports in use:**
+    - Listening sources (SRT Listener, UDP, RTP) are listed per
+      broadcaster, with any multicast group.
+    - Listener targets are listed cluster-wide.
+    - Clashes are flagged, as in the workbook plan.
+  - **Feeds:** each pass-through channel with its source and the targets
+    on it, plus sources that feed no channel.
+  - Passwords and keys in ZEN's cluster and broadcaster records are never
+    shown. The page uses a fixed list of fields.
+- **MUX page** (nav → MUX). Pick a source and **Inspect** it to see what's
+  inside its transport stream now:
+  - SPTS or MPTS.
+  - Each program's number, name, provider, PMT and PCR PIDs.
+  - Each PID's type, details, bitrate and problems, with scrambled PIDs
+    flagged.
+  - Use it to find the program number and PIDs for a PID mapping profile.
+  - It needs TR 101 290 analysis on the source in ZEN Master.
+  - A source's detail page links to it.
+
 ## [0.0.30] - 2026-12-11
 
 ### ✨ Added

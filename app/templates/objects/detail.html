@@ -66,6 +66,7 @@
 </div>
 
 {% if obj.kind == 'source' %}
+<p class="mux-link"><a href="{{ url_for('infra.mux_index', source=obj.id) }}">Inspect programs and PIDs (MUX) →</a></p>
 <section class="live-status" id="live-status"
          hx-get="{{ url_for('objects.status_view', object_id=obj.id) }}" hx-trigger="load, every 60s">
     <div class="stats__head"><h2>Live status</h2></div>

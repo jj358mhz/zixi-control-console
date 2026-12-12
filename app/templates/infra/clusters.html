@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Clusters{% endblock %}
+
+{% macro status(s) -%}
+<span class="badge badge--status badge--status--{{ s }}">{{ status_labels.get(s, s|capitalize) }}</span>
+{%- endmacro %}
+
+{% macro link(r) -%}
+{% if r.object_id %}<a href="{{ url_for('objects.detail', object_id=r.object_id) }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}
+{%- endmacro %}
+
+{% macro ports_table(ports, with_kind=True) -%}
+<table class="data-table cl-ports">
+    <thead><tr><th>Port</th><th>Multicast group</th><th>Type</th><th>Used by</th></tr></thead>
+    <tbody>
+    {% for p in ports %}
+    <tr{% if p.clash %} class="cl-clash"{% endif %}>
+        <td class="num">{{ p.port }}{% if p.clash %} <span class="badge badge--status badge--status--bad">Clash</span>{% endif %}</td>
+        <td>{{ p.group or '—' }}</td>
+        <td>{{ p.what }}</td>
+        <td>{{ link(p.ref) }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{%- endmacro %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Clusters</h1>
+        <p class="muted page-header__sub">Broadcaster clusters, the ports in use and the feeds on each, read
+            from ZEN Master (kept for {{ cache }} s). Read-only: create and change clusters in ZEN Master.</p>
+    </div>
+    <div class="page-header__controls">
+        <a class="btn-ghost" href="{{ url_for('infra.clusters', refresh=1) }}">Refresh</a>
+    </div>
+</div>
+
+{% for account, page, error in sections %}
+<section class="account-section" id="section-{{ account.id }}">
+    <div class="account-section__header">
+        <h2 class="account-section__title">{{ account.label }}
+            {% if page %}<span class="account-section__count">({{ page.clusters|length }})</span>{% endif %}</h2>
+    </div>
+    <div class="account-section__body">
+    {% if error %}
+        <div class="card"><p class="text-error">Couldn't read ZEN Master: {{ error }}</p></div>
+    {% elif not page.clusters %}
+        <p class="muted section-empty">No clusters in this account.</p>
+    {% else %}
+    {% for c in page.clusters %}
+    <article class="card cl-card" id="cluster-{{ account.id }}-{{ c.id }}">
+        <header class="cl-card__head">
+            <h3>{{ c.name }}</h3>
+            {{ status(c.status) }}
+            <span class="muted">{{ c.where }}</span>
+            {% if c.input_limit or c.output_limit %}<span class="muted">· limits in {{ c.input_limit or '—' }} / out {{ c.output_limit or '—' }} Mb/s</span>{% endif %}
+            {% if c.clashes %}<span class="badge badge--status badge--status--bad">{{ c.clashes }} port clash{{ 'es' if c.clashes > 1 else '' }}</span>{% endif %}
+        </header>
+
+        <table class="data-table cl-bx">
+            <thead><tr><th>Broadcaster</th><th>Status</th><th>Role</th><th>Public IP</th><th>Private IP</th>
+                <th class="num">CPU</th><th class="num">RAM</th><th class="num">Inputs</th><th class="num">Outputs</th><th class="num">Ports</th></tr></thead>
+            <tbody>
+            {% for b in c.broadcasters %}
+            <tr>
+                <td><strong>{{ b.name }}</strong>{% if b.state %}<div class="obj-name__meta">{{ b.state }}</div>{% endif %}</td>
+                <td>{{ status(b.status) }}</td>
+                <td>{{ 'Backup' if b.backup else 'Primary' }}{% if b.maintenance %} <span class="badge badge--muted">Maintenance</span>{% endif %}{% if not b.enabled %} <span class="badge badge--muted">Disabled</span>{% endif %}</td>
+                <td class="mono">{{ b.public_ip or '—' }}</td>
+                <td class="mono">{{ b.private_ip or '—' }}</td>
+                <td class="num">{{ '%.0f%%'|format(b.cpu) if b.cpu is not none else '—' }}</td>
+                <td class="num">{{ '%.0f%%'|format(b.ram) if b.ram is not none else '—' }}</td>
+                <td class="num">{{ b.inputs if b.inputs is not none else '—' }}</td>
+                <td class="num">{{ b.outputs if b.outputs is not none else '—' }}</td>
+                <td class="num">{{ b.ports|length }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="10" class="muted">No broadcasters in this cluster.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+
+        <details class="cl-section">
+            <summary>Ports in use
+                <span class="muted">({{ c.bx_ports }} on broadcasters, {{ c.target_ports|length }} cluster-wide)</span></summary>
+            <p class="muted cl-note">Listening sources (SRT Listener, UDP, RTP) hold a port on their broadcaster;
+                two can share one only on different multicast groups. Listener targets run wherever their
+                channel does, so their ports must be unique across the cluster.</p>
+            {% for b in c.broadcasters if b.ports %}
+            <h4 class="cl-sub">{{ b.name }}</h4>
+            {{ ports_table(b.ports) }}
+            {% endfor %}
+            {% if c.target_ports %}
+            <h4 class="cl-sub">Listener targets, cluster-wide</h4>
+            {{ ports_table(c.target_ports) }}
+            {% endif %}
+            {% if not c.target_ports and not (c.broadcasters|selectattr('ports')|list) %}
+            <p class="muted">No listening ports in use.</p>
+            {% endif %}
+        </details>
+
+        <details class="cl-section">
+            <summary>Feeds <span class="muted">({{ c.feeds|length }} channel{{ '' if c.feeds|length == 1 else 's' }}{% if c.loose_sources %}, {{ c.loose_sources|length }} source{{ '' if c.loose_sources|length == 1 else 's' }} on no channel{% endif %})</span></summary>
+            {% if c.feeds %}
+            <table class="data-table cl-feeds">
+                <thead><tr><th>Channel</th><th>Source</th><th>Targets on it</th></tr></thead>
+                <tbody>
+                {% for f in c.feeds %}
+                <tr>
+                    <td>{{ status(f.channel.status) }} {{ link(f.channel) }}</td>
+                    <td>{% for s in f.sources %}{{ link(s) }}{% if not loop.last %}, {% endif %}{% else %}<span class="muted">none</span>{% endfor %}</td>
+                    <td>{% for t in f.targets %}{{ link(t) }}{% if not loop.last %}, {% endif %}{% else %}<span class="muted">none yet</span>{% endfor %}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% else %}<p class="muted">No pass-through channels in this cluster.</p>{% endif %}
+            {% if c.loose_sources %}
+            <p class="cl-note"><strong>On no channel:</strong>
+                {% for s in c.loose_sources %}{{ link(s) }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+            {% endif %}
+        </details>
+    </article>
+    {% endfor %}
+    {% if page.unclustered_bx %}
+    <p class="muted">Broadcasters in no cluster: {{ page.unclustered_bx|map(attribute='name')|join(', ') }}</p>
+    {% endif %}
+    {% endif %}
+    </div>
+</section>
+{% else %}
+<p class="muted">No ZEN accounts yet.</p>
+{% endfor %}
+{% endblock %}

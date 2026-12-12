@@ -1,0 +1,52 @@
+<div class="card mux-card">
+    <header class="mux-card__head">
+        <h2><a href="{{ url_for('objects.detail', object_id=obj.id) }}">{{ obj.name }}</a></h2>
+        <span class="muted">{{ obj.account.label }} · {{ obj.subtype_label }} · #{{ obj.zen_id }}</span>
+        <button type="button" class="btn-ghost" hx-get="{{ url_for('infra.mux_inspect', object_id=obj.id) }}"
+                hx-target="#mux-panel">Refresh</button>
+    </header>
+    {% if error %}
+    <p class="text-error">Couldn't read ZEN Master: {{ error }}</p>
+    {% else %}
+    <p class="mux-summary">
+        {% if view.online %}<span class="badge badge--status badge--status--good">Online</span>
+        {% elif view.online is false %}<span class="badge badge--status badge--status--bad">Offline</span>{% endif %}
+        {% if view.bitrate %}<span>{{ view.bitrate }}</span>{% endif %}
+        {% if view.programs %}<strong>{{ view.kind }}</strong>{% endif %}
+    </p>
+    {% if not view.analysed %}
+    <p class="muted">ZEN Master reports no stream analysis for this source, so its programs aren't known.
+        It appears while the source is up and TR 101 290 analysis is on for it in ZEN Master.</p>
+    {% elif not view.programs %}
+    <p class="muted">The analysis lists no programs yet. Is the source receiving a stream?</p>
+    {% else %}
+    {% for p in view.programs %}
+    <section class="mux-program">
+        <h3>Program {{ p.number if p.number is not none else '?' }}
+            {% if p.name %}<span>· {{ p.name }}</span>{% endif %}
+            {% if p.provider %}<span class="muted">({{ p.provider }})</span>{% endif %}
+            {% if p.scrambled %}<span class="badge badge--status badge--status--warning">Scrambled</span>{% endif %}
+        </h3>
+        <p class="muted mux-pids">PMT PID {{ p.pmt_pid if p.pmt_pid is not none else '—' }}
+            · PCR PID {{ p.pcr_pid if p.pcr_pid is not none else '—' }} · {{ p.bitrate }}</p>
+        <table class="data-table mux-tracks">
+            <thead><tr><th class="num">PID</th><th>Type</th><th>Details</th><th class="num">Bitrate</th><th>Problems</th></tr></thead>
+            <tbody>
+            {% for t in p.tracks %}
+            <tr>
+                <td class="num mono">{{ t.pid if t.pid is not none else '—' }}</td>
+                <td>{{ t.codec }}</td>
+                <td>{{ t.detail or '—' }}</td>
+                <td class="num">{{ t.bitrate }}</td>
+                <td>{% if t.problems %}<span class="text-error">{{ t.problems|join(', ') }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="muted">No elementary streams listed.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </section>
+    {% endfor %}
+    {% endif %}
+    {% endif %}
+</div>

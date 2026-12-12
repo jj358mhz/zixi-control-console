@@ -2947,3 +2947,97 @@ textarea.mf__input {
         white-space: nowrap;
     }
 }
+
+
+/* ==========================================================================
+   44. Clusters and MUX inspect (read-only)
+   ========================================================================== */
+
+.num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.data-table th.num,
+.data-table td.num {
+    text-align: right;
+}
+
+.cl-card {
+    margin-bottom: 20px;
+}
+
+.cl-card__head,
+.mux-card__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px 12px;
+    margin-bottom: 14px;
+}
+
+.cl-card__head h3,
+.mux-card__head h2 {
+    margin: 0;
+}
+
+.mux-card__head .btn-ghost {
+    margin-left: auto;
+}
+
+.cl-section {
+    margin-top: 16px;
+}
+
+.cl-section summary {
+    cursor: pointer;
+    font-weight: 600;
+    padding: 6px 0;
+}
+
+.cl-sub {
+    margin: 16px 0 8px;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.cl-note {
+    font-size: 13px;
+    margin: 8px 0 12px;
+}
+
+.cl-clash td {
+    background: rgba(224, 82, 82, 0.08);
+}
+
+.mux-panel {
+    margin-bottom: 28px;
+    scroll-margin-top: 16px;
+}
+
+.mux-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    margin: 0 0 12px;
+}
+
+.mux-program {
+    margin-top: 20px;
+}
+
+.mux-program h3 {
+    margin: 0 0 4px;
+    font-size: 15px;
+}
+
+.mux-pids {
+    margin: 0 0 8px;
+    font-size: 13px;
+}
+
+.mux-link {
+    margin: 0 0 8px;
+    font-size: 13px;
+}
