@@ -39,11 +39,22 @@ MAX_ROWS = 5000  # how far down dropdowns reach
 
 SOURCE_LISTENER = "Listener (sender calls in)"
 SOURCE_CALLER = "Caller (Zixi pulls)"
+SOURCE_UDP = "UDP (sender sends in)"
+SOURCE_RTP = "RTP (sender sends in)"
 TARGET_LISTENER = "Listener (receiver pulls)"
 TARGET_CALLER = "Caller (Zixi pushes)"
 
 # Each list's values, and how they map onto the API.
-SOURCE_MODES = {SOURCE_LISTENER: "push", SOURCE_CALLER: "pull"}  # srt_mode
+# srt_mode for SRT; the protocol for an IP (udpRtp) source.
+SOURCE_MODES = {
+    SOURCE_LISTENER: "push",
+    SOURCE_CALLER: "pull",
+    SOURCE_UDP: "udp",
+    SOURCE_RTP: "rtp",
+}
+IP_MODES = ("udp", "rtp")
+# Modes whose source listens on a port of its named broadcaster.
+LISTENING_MODES = ("push", *IP_MODES)
 TARGET_MODES = {TARGET_LISTENER: True, TARGET_CALLER: False}  # pull_mode
 ENCRYPTIONS = ["none", "aes128", "aes192", "aes256"]
 YES_NO = ["Yes", "No"]
@@ -110,7 +121,12 @@ SHEETS: dict[str, list[Column]] = {
             strict=False,
             width=20,
         ),
-        Column("source_latency", "Source latency (ms)", "SRT latency, ms.", True, kind="int"),
+        Column(
+            "source_latency",
+            "Source latency (ms)",
+            "SRT latency, ms. Needed if the cluster has SRT sources.",
+            kind="int",
+        ),
         Column(
             "source_max_bitrate",
             "Source max bitrate (Mb/s)",
@@ -172,7 +188,8 @@ SHEETS: dict[str, list[Column]] = {
         Column(
             "source_port",
             "Source port",
-            "Listener: the port the source listens on. Caller: the remote port it pulls from.",
+            "Listener, UDP, RTP: the port the source listens on. Caller: the remote port it "
+            "pulls from.",
             True,
             kind="int",
             width=12,
@@ -209,11 +226,16 @@ SHEETS: dict[str, list[Column]] = {
         Column(
             "channel",
             "Channel name",
-            "Pass-through channel. Unique among channels.",
-            True,
+            "Pass-through channel. Unique among channels. Blank, with Target name blank: "
+            "the row is a source only (a router input).",
             width=24,
         ),
-        Column("target", "Target name", "Unique among targets.", True, width=24),
+        Column(
+            "target",
+            "Target name",
+            "Unique among targets. Blank, with Channel name blank: source only.",
+            width=24,
+        ),
         Column(
             "target_mode",
             "Target SRT mode",
@@ -225,8 +247,8 @@ SHEETS: dict[str, list[Column]] = {
         Column(
             "target_port",
             "Target port",
-            "Listener: the port Zixi listens on. Caller: the receiver's port.",
-            True,
+            "Listener: the port Zixi listens on. Caller: the receiver's port. "
+            "Needed when the row has a target.",
             kind="int",
             width=12,
         ),
@@ -265,6 +287,28 @@ SHEETS: dict[str, list[Column]] = {
             "PID that carries SCTE-35 cues, 16–8190. Blank: not set.",
             kind="int",
             width=12,
+        ),
+        Column(
+            "source_multicast",
+            "Source multicast group",
+            "UDP/RTP only: the group the sender sends to, 224.0.0.0–239.255.255.255. "
+            "Blank: unicast to the broadcaster.",
+            width=18,
+        ),
+        Column(
+            "source_nic",
+            "Source input NIC",
+            "IP of the broadcaster's NIC to receive on. Blank: any.",
+            width=16,
+        ),
+        Column(
+            "source_fec", "Source FEC", "RTP only: Yes if the sender adds FEC.", choices="YesNo"
+        ),
+        Column(
+            "source_pid_mapping",
+            "Source PID mapping profile",
+            "PID mapping profile name, e.g. to pick one program from an MPTS. Blank: none.",
+            width=24,
         ),
         Column("notes", "Notes", "Free text; the console ignores it.", width=30),
         Column(
@@ -332,7 +376,12 @@ GUIDE = [
     (f"Format version {FORMAT_VERSION}. Import and export: ZEN Accounts → Workbook.", "dim"),
     ("", None),
     ("What each sheet is", "h"),
-    ("Paths — one row per signal path: SRT source → pass-through channel → SRT target.", None),
+    ("Paths — one row per signal path: source → pass-through channel → SRT target.", None),
+    (
+        "A Paths row with Channel name and Target name blank is a source only: a router input "
+        "with no channel yet. Use it for feeds that are switched onto channels later.",
+        None,
+    ),
     (
         "Defaults — one row per cluster: settings its paths share. A blank cell in Paths "
         "takes the cluster's value from here.",
@@ -355,10 +404,15 @@ GUIDE = [
     ("Passphrases are never exported. Treat a filled-in workbook as a secret.", None),
     ("Other columns and sheets are allowed: the console ignores them.", None),
     ("", None),
-    ("SRT modes", "h"),
+    ("Source and target modes", "h"),
     (
         f"Source: '{SOURCE_LISTENER}' = ZEN listens on Source port. "
         f"'{SOURCE_CALLER}' = ZEN calls Source remote host : Source port.",
+        None,
+    ),
+    (
+        f"'{SOURCE_UDP}' / '{SOURCE_RTP}' = an IP source (e.g. an IRD) sends to the broadcaster on "
+        "Source port, unicast or to Source multicast group. No latency or passphrase.",
         None,
     ),
     (
@@ -645,6 +699,58 @@ def _most_common(values: list[Any]) -> Any:
     return Counter(values).most_common(1)[0][0] if values else None
 
 
+def source_family(src: dict[str, Any]) -> str | None:
+    """srt, udp or rtp for a source the workbook can hold; None for any other kind."""
+    t, proto = str(src.get("type") or ""), str(src.get("protocol") or "")
+    if "srt" in (t, proto):
+        return "srt"
+    for v in (proto, t):
+        if v in IP_MODES:
+            return v
+    if t == "udp_rtp":
+        return "rtp" if proto == "rtp" else "udp"
+    return None
+
+
+def _source_cells(
+    src: dict[str, Any],
+    cluster_names: dict[int, str],
+    bx_names: dict[int, str],
+    pid_names: dict[int, str],
+) -> dict[str, Any]:
+    """A source's Paths cells, whatever kind of path row it's on."""
+    family = source_family(src)
+    if family in IP_MODES:
+        mode = SOURCE_UDP if family == "udp" else SOURCE_RTP
+    else:
+        mode = SOURCE_LISTENER if src.get("srt_mode") == "push" else SOURCE_CALLER
+    listening = mode != SOURCE_CALLER
+    bx = src.get("target_broadcaster_id")
+    max_bitrate = src.get("max_bitrate")
+    pid = src.get("pid_mapping_profile_id")
+    return {
+        "cluster": cluster_names.get(
+            src.get("broadcaster_cluster_id"), f"#{src.get('broadcaster_cluster_id')}"
+        ),
+        "source": src.get("name"),
+        "source_mode": mode,
+        "source_port": src.get("listening_port") if listening else src.get("remote_port"),
+        "source_host": None if listening else src.get("remote_host"),
+        "source_broadcaster": next(
+            (k for k, v in SOURCE_BROADCASTER_CHOICES.items() if v == bx),
+            bx_names.get(bx, f"#{bx}" if bx is not None else None),
+        ),
+        "source_latency": None if family in IP_MODES else src.get("latency"),
+        "source_max_bitrate": round(max_bitrate / 1e6, 3) if max_bitrate else None,
+        "source_multicast": src.get("multicast_address") or None,
+        "source_nic": src.get("input_nic") or None,
+        "source_fec": "Yes" if family == "rtp" and src.get("use_fec") in (True, 1, "1") else None,
+        "source_pid_mapping": pid_names.get(pid, f"#{pid}") if pid else None,
+        "tags": _tag_names(src),
+        "source_id": src.get("id"),
+    }
+
+
 def export_rows(
     sources: list[dict[str, Any]],
     channel_groups: dict[str, list[dict[str, Any]]],
@@ -684,23 +790,13 @@ def export_rows(
                 skipped.append(f"Target {name}: not on a pass-through channel")
                 continue
             src = by_source.get(_primary_source_id(ch))
-            if src is None or str(src.get("type") or src.get("protocol")) != "srt":
+            if src is None or source_family(src) is None:
                 kind = (src or {}).get("type") or "no"
-                skipped.append(f"Target {name}: its channel has {kind} source, not SRT")
+                skipped.append(f"Target {name}: its channel has {kind} source, not SRT or UDP/RTP")
                 continue
             used_sources.add(src["id"])
             used_channels.add(ch["id"])
-            listener = src.get("srt_mode") == "push"
-            cluster = cluster_names.get(
-                src.get("broadcaster_cluster_id"), f"#{src.get('broadcaster_cluster_id')}"
-            )
-            bx = src.get("target_broadcaster_id")
-            bx_label = next(
-                (k for k, v in SOURCE_BROADCASTER_CHOICES.items() if v == bx),
-                bx_names.get(bx, f"#{bx}" if bx is not None else None),
-            )
             pull = t.get("pull_mode") in (True, 1, "1")
-            max_bitrate = src.get("max_bitrate")
             notes = []
             if ch.get("broadcaster_cluster_id") not in (None, src.get("broadcaster_cluster_id")):
                 notes.append(
@@ -712,16 +808,7 @@ def export_rows(
             full.append(
                 {
                     "path": name,
-                    "cluster": cluster,
-                    "source": src.get("name"),
-                    "source_mode": SOURCE_LISTENER if listener else SOURCE_CALLER,
-                    "source_port": src.get("listening_port")
-                    if listener
-                    else src.get("remote_port"),
-                    "source_host": None if listener else src.get("remote_host"),
-                    "source_broadcaster": bx_label,
-                    "source_latency": src.get("latency"),
-                    "source_max_bitrate": round(max_bitrate / 1e6, 3) if max_bitrate else None,
+                    **_source_cells(src, cluster_names, bx_names, pid_names),
                     "channel": ch.get("name"),
                     "channel_broadcaster": next(
                         (
@@ -738,7 +825,6 @@ def export_rows(
                     "target_stream_id": None if pull else t.get("srt_stream_id"),
                     "target_latency": t.get("latency"),
                     "target_encryption": t.get("encryption") or "none",
-                    "tags": _tag_names(src),
                     "target_pid_mapping": pid_names.get(
                         t.get("pid_mapping_profile_id"),
                         f"#{t['pid_mapping_profile_id']}"
@@ -751,11 +837,20 @@ def export_rows(
                     "termination_protection": _yes_no(t.get("termination_protection")),
                     "enabled": _yes_no(t.get("is_enabled")),
                     "notes": "; ".join(notes) or None,
-                    "source_id": src["id"],
                     "channel_id": ch["id"],
                     "target_id": t.get("id"),
                 }
             )
+
+    # Sources on no path: source-only rows (router inputs waiting for a channel).
+    for s in sources:
+        if s.get("id") in used_sources:
+            continue
+        if source_family(s) is None:
+            skipped.append(f"Source {s.get('name')}: {s.get('type')} sources aren't paths yet")
+            continue
+        used_sources.add(s["id"])
+        full.append({"path": s.get("name"), **_source_cells(s, cluster_names, bx_names, pid_names)})
 
     # Defaults: each cluster's most common value; paths keep only what differs.
     defaults: list[dict[str, Any]] = []
@@ -786,9 +881,6 @@ def export_rows(
             paths.append(row)
     paths.sort(key=lambda r: (r["cluster"], str(r["path"])))
 
-    for s in sources:
-        if s.get("id") not in used_sources:
-            skipped.append(f"Source {s.get('name')}: not the source of an SRT path")
     for c in channels:
         if c.get("id") not in used_channels:
             skipped.append(f"Channel {c.get('name')}: no SRT target on it")

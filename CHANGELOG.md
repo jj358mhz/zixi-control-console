@@ -6,6 +6,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.29] - 2026-12-11
+
+### ✨ Added
+- **Workbook: router inputs.** A Paths row with **Channel name** and
+  **Target name** both blank is a **source only**: a feed (such as an IRD)
+  that is switched onto channels later with the Router. It takes the
+  cluster's Defaults like any other row. Export writes sources that feed
+  no channel as source-only rows, instead of listing them as not exported.
+- **Workbook: UDP and RTP sources.** **Source SRT mode** has two more
+  choices, **UDP** and **RTP** (ZEN's `udpRtp` source), for IP feeds
+  sent to a broadcaster. New optional Paths columns, before Notes, so
+  columns A–V keep their letters:
+  - **Source multicast group:** blank means unicast.
+  - **Source input NIC:** the broadcaster interface to receive on.
+  - **Source FEC:** RTP only.
+  - **Source PID mapping profile:** works for any source, for example to
+    take one program from an MPTS.
+- **Plan checks for IP sources:**
+  - UDP and RTP sources need a named broadcaster.
+  - Multicast groups must be 224.0.0.0–239.255.255.255.
+  - They can't have a passphrase, and FEC is RTP only.
+  - Listening ports must be unique per broadcaster across SRT Listener,
+    UDP and RTP sources, except that different multicast groups may share
+    a port.
+  - A source that exists in ZEN as another kind (SRT ↔ UDP) is reported,
+    not changed.
+
+### 🔧 Changed
+- **Channel name, Target name and Target port** are no longer always
+  required. Channel and target go together, and a row with a target needs
+  its port.
+- **Defaults' Source latency** is optional, so a cluster of only IP
+  sources doesn't need one. An SRT row without a latency is an error.
+
 ## [0.0.28] - 2026-12-11
 
 ### 🐛 Fixed

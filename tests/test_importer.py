@@ -566,7 +566,7 @@ def test_pid_columns_sit_before_notes_so_earlier_letters_stay():
     keys = [c.key for c in wbk.SHEETS["Paths"]]
     assert keys.index("target_pid_mapping") == keys.index("tags") + 1
     assert keys.index("target_scte35_pid") == keys.index("target_pid_mapping") + 1
-    assert keys.index("notes") == keys.index("target_scte35_pid") + 1
+    assert keys.index("source_multicast") == keys.index("target_scte35_pid") + 1
     assert keys.index("tags") == 19  # column T, as in v0.0.25
     assert "target_pid_mapping" in [c.key for c in wbk.SHEETS["Defaults"]]
 
@@ -616,3 +616,169 @@ def test_pid_changes_show_on_an_existing_target():
     # Blank cells leave both alone.
     (blank,) = plan(book([path(1)]), state).paths
     assert blank.steps[2].action == imp.UNCHANGED
+
+
+# ---- router inputs: source-only rows and UDP/RTP sources (v0.0.29) ------------------------
+
+UDP, RTP = wbk.SOURCE_UDP, wbk.SOURCE_RTP
+
+
+def src_only(n, **kw):
+    row = path(n, channel=None, target=None, target_port=None, target_passphrase=None)
+    return {**row, **kw}
+
+
+def test_source_only_row_plans_just_the_source():
+    p = plan(book([path(1), src_only(2), src_only(3, source_mode=UDP, source_passphrase=None)]))
+    assert p.ok, (p.problems, [x.errors for x in p.paths])
+    by = {x.path: x for x in p.paths}
+    assert [s.kind for s in by["p2"].steps] == ["source"] and by["p2"].action == "create"
+    assert p.counts()["source"]["create"] == 3 and p.counts()["target"]["create"] == 1
+
+
+def test_channel_and_target_go_together():
+    (one,) = plan(book([path(1, target=None)])).paths
+    assert "go together" in " ".join(one.errors)
+    (two,) = plan(book([path(1, target_port=None)])).paths
+    assert "Target port is required" in two.errors
+
+
+def test_a_source_only_row_may_repeat_a_path_rows_source():
+    p = plan(book([path(1), src_only(9, source="SRC-1", source_port=40001)]))
+    assert p.ok and p.counts()["source"]["create"] == 1
+
+
+def test_udp_and_rtp_source_bodies():
+    p = plan(
+        book(
+            [
+                src_only(
+                    1,
+                    source_mode=UDP,
+                    source_passphrase=None,
+                    source_multicast="239.1.1.17",
+                    source_nic="10.20.0.10",
+                    source_max_bitrate=40,
+                ),
+                src_only(2, source_mode=RTP, source_passphrase=None, source_fec="Yes"),
+            ]
+        )
+    )
+    assert p.ok, [x.errors for x in p.paths]
+    udp, rtp = (x.steps[0].body for x in p.paths)
+    assert udp["protocol"] == "udp" and udp["listening_port"] == 40001
+    assert udp["multicast_address"] == "239.1.1.17" and udp["input_nic"] == "10.20.0.10"
+    assert udp["max_bitrate"] == 40_000_000 and udp["target_broadcaster_id"] == 20885
+    for key in ("srt_mode", "latency", "password", "use_fec"):
+        assert key not in udp
+    assert rtp["protocol"] == "rtp" and rtp["use_fec"] is True
+
+
+def test_ip_source_rules():
+    def errors(**kw):
+        (x,) = plan(
+            book([src_only(1, **{"source_mode": UDP, "source_passphrase": None, **kw})])
+        ).paths
+        return " ".join(x.errors)
+
+    assert "isn't 224.0.0.0–239.255.255.255" in errors(source_multicast="10.1.1.1")
+    assert "isn't an IPv4 address" in errors(source_nic="eth0")
+    assert "Source FEC is for RTP" in errors(source_fec="Yes")
+    assert "needs a broadcaster's name" in errors(source_broadcaster="Prefer primary")
+    assert "has no passphrase" in errors(source_passphrase="secret")
+    (srt,) = plan(book([src_only(1, source_multicast="239.1.1.1")])).paths
+    assert "multicast group is for UDP and RTP" in " ".join(srt.errors)
+
+
+def test_srt_source_needs_latency_when_defaults_leave_it_blank():
+    d = {**DEFAULTS, "source_latency": None}
+    p = plan(book([src_only(1), src_only(2, source_mode=UDP, source_passphrase=None)], [d]))
+    by = {x.path: x for x in p.paths}
+    assert "an SRT source needs Source latency" in by["p1"].errors
+    assert by["p2"].action == "create"
+
+
+def test_ip_ports_clash_on_a_broadcaster_unless_groups_differ():
+    ip = {"source_mode": UDP, "source_passphrase": None}
+    p = plan(
+        book(
+            [
+                src_only(1, source_port=5000, **ip),
+                src_only(2, source_port=5000, **ip),  # unicast clash
+                src_only(3, source_port=6000, source_multicast="239.1.1.1", **ip),
+                src_only(4, source_port=6000, source_multicast="239.1.1.2", **ip),
+                src_only(5, source_port=7000, **ip),
+                src_only(6, source_port=7000),  # SRT listener: also UDP on 7000
+            ]
+        )
+    )
+    msgs = {x.path: " ".join(m for s in x.steps for m in s.messages) for x in p.paths}
+    assert "also used by SRC-2" in msgs["p1"] and "also used by SRC-1" in msgs["p2"]
+    assert msgs["p3"] == "" and msgs["p4"] == ""
+    assert "also used by SRC-6" in msgs["p5"]
+
+
+def test_existing_udp_source_in_zen_holds_its_port():
+    zen_udp = zen_source(
+        9, "IRD-OLD", type="udp", protocol="udp", srt_mode=None, listening_port=5000
+    )
+    (x,) = plan(
+        book([src_only(1, source_mode=UDP, source_passphrase=None, source_port=5000)]),
+        zen_state(sources=[zen_udp]),
+    ).paths
+    assert "also used by IRD-OLD" in " ".join(x.steps[0].messages)
+
+
+def test_existing_udp_source_updates_and_type_changes_fail():
+    zen_udp = zen_source(
+        1,
+        "SRC-1",
+        type="udp",
+        protocol="udp",
+        srt_mode=None,
+        listening_port=40001,
+        multicast_address="239.1.1.1",
+        password=None,
+    )
+    state = zen_state(sources=[zen_udp])
+    ip = {"source_mode": UDP, "source_passphrase": None}
+    (same,) = plan(book([src_only(1, source_multicast="239.1.1.1", **ip)]), state).paths
+    assert same.steps[0].action == "unchanged"
+    (moved,) = plan(book([src_only(1, source_multicast="239.1.1.9", **ip)]), state).paths
+    assert ("Multicast group", "239.1.1.1", "239.1.1.9") in [
+        (c.field, c.old, c.new) for c in moved.steps[0].changes
+    ]
+    (srt,) = plan(book([src_only(1)]), state).paths
+    assert "exists in ZEN as a UDP source, not SRT" in " ".join(srt.steps[0].messages)
+
+
+def test_source_pid_mapping_profile():
+    (x,) = plan(book([src_only(1, source_pid_mapping="Drop teletext")])).paths
+    assert x.steps[0].body["pid_mapping_profile_id"] == 4
+    (bad,) = plan(book([src_only(1, source_pid_mapping="Ghost")])).paths
+    assert "PID mapping profile “Ghost” isn't in ZEN" in bad.errors
+
+
+def test_plan_page_shows_a_source_only_row(admin_client, account, zen):
+    data = wbk.build(
+        {
+            "Paths": [
+                {
+                    "path": "in-1",
+                    "cluster": "us-east",
+                    "source": "IRD-1",
+                    "source_mode": UDP,
+                    "source_port": 5000,
+                    "source_broadcaster": "bx-1",
+                }
+            ],
+            "Defaults": [{**DEFAULTS, "cluster": "us-east", "tags": "ops"}],
+        }
+    )
+    resp = admin_client.post(
+        "/admin/workbook/plan",
+        data={"account_id": account.id, "workbook": (io.BytesIO(data), "w.xlsx")},
+        content_type="multipart/form-data",
+    )
+    html = resp.get_data(as_text=True)
+    assert resp.status_code == 200 and "Source only: a router input" in html
