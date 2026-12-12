@@ -44,6 +44,42 @@
     </table>
 </div>
 
+{% set todo = counts['source']['create'] + counts['source']['update'] + counts['channel']['create'] + counts['channel']['update'] + counts['target']['create'] + counts['target']['update'] %}
+{% if upload and todo %}
+<section class="card apply-box">
+    <h2>Apply</h2>
+    <p>Creates and updates in <strong>{{ account.label }}</strong>, in order: sources, then channels, then targets,
+        a few at a time. Nothing is deleted and no field is cleared. Just before it starts, ZEN Master is read again;
+        if anything changed since this plan, it stops and shows the new plan instead.</p>
+    <div class="apply-box__actions">
+        <form method="post" action="{{ url_for('admin.workbook_apply') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="upload_id" value="{{ upload.id }}">
+            <input type="hidden" name="fingerprint" value="{{ fingerprint }}">
+            <input type="hidden" name="dry_run" value="1">
+            <button type="submit" class="button">Dry run</button>
+            <span class="muted">Goes through it all and logs it; sends nothing.</span>
+        </form>
+        <form method="post" action="{{ url_for('admin.workbook_apply') }}" class="apply-box__real">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="upload_id" value="{{ upload.id }}">
+            <input type="hidden" name="fingerprint" value="{{ fingerprint }}">
+            <input type="hidden" name="dry_run" value="0">
+            <label class="checkbox-row"><input type="checkbox" required>
+                I've reviewed this plan: create {{ counts['source']['create'] }} source{{ '' if counts['source']['create'] == 1 else 's' }},
+                {{ counts['channel']['create'] }} channel{{ '' if counts['channel']['create'] == 1 else 's' }} and
+                {{ counts['target']['create'] }} target{{ '' if counts['target']['create'] == 1 else 's' }}{% set upd = counts['source']['update'] + counts['channel']['update'] + counts['target']['update'] %}{% if upd %}, update {{ upd }}{% endif %}
+                in {{ account.label }}.</label>
+            <button type="submit" class="button button--primary">Apply to ZEN Master</button>
+        </form>
+    </div>
+</section>
+{% elif upload %}
+<section class="card apply-box"><p class="muted">Everything in the workbook already matches ZEN Master: nothing to apply.</p></section>
+{% elif plan.paths and not plan.ok %}
+<p class="muted">Apply is offered once the plan has no errors.</p>
+{% endif %}
+
 {% if plan.problems %}
 <section class="plan__problems">
     <h2>Fix these first</h2>

@@ -3077,3 +3077,76 @@ textarea.mf__input {
 .cl-bx td.num {
     white-space: nowrap;
 }
+
+
+/* ==========================================================================
+   45. Workbook apply
+   ========================================================================== */
+
+.apply-box {
+    margin: 20px 0;
+    border-left: 3px solid var(--accent);
+}
+
+.apply-box h2 {
+    margin-top: 0;
+}
+
+.apply-box__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px 32px;
+    align-items: flex-end;
+}
+
+.apply-box__actions form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.apply-box__real .checkbox-row {
+    flex-basis: 100%;
+    font-size: 13px;
+}
+
+.workbook__runs {
+    margin-bottom: 20px;
+}
+
+.run__status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+}
+
+.run__count--failed,
+.run__count--skipped {
+    color: var(--st-bad);
+}
+
+.run__badge {
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.run__badge--created,
+.run__badge--updated {
+    color: var(--st-good);
+}
+
+.run__badge--would_create,
+.run__badge--would_update {
+    color: var(--st-pending);
+}
+
+.run__badge--failed,
+.run__badge--skipped {
+    color: var(--st-bad);
+}
+
+.run__badge--unchanged {
+    color: var(--text-dim);
+}

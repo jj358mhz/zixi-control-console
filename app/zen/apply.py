@@ -1,0 +1,346 @@
+"""Apply a workbook plan to ZEN Master (issue #32).
+
+Runs the plan's steps in dependency order: every source, then every channel
+(pointing at its source's id, new or existing), then every target (pointing
+at its channel's id). Each phase runs a few requests at a time. A step whose
+source or channel failed is skipped, and the rest carry on; running the same
+workbook again picks up where it stopped, since what now exists plans as
+unchanged.
+
+Never deletes, never clears a field (bodies only carry what the workbook
+gives), and an update sends only the fields ZEN Master's update endpoint takes.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+from app.zen.client import ZenAPIError
+from app.zen.forms import masked_text
+from app.zen.importer import CREATE, ERROR, UNCHANGED, UPDATE, Plan, Step
+
+WORKERS = 4
+KINDS = ("source", "channel", "target")
+
+# Outcomes, as stored on ApplyItem.
+CREATED, UPDATED, SAME, SKIPPED, FAILED = "created", "updated", "unchanged", "skipped", "failed"
+WOULD_CREATE, WOULD_UPDATE = "would_create", "would_update"
+
+_SCHEMAS = Path(__file__).with_name("form_schemas.json")
+_UPDATE_SCHEMA = {"source": "source", "channel": "channel:passthrough", "target": "target:srt"}
+
+
+@cache
+def _update_fields(kind: str) -> frozenset[str]:
+    spec = json.loads(_SCHEMAS.read_text())["update"][_UPDATE_SCHEMA[kind]]
+    return frozenset(f["name"] for f in spec["fields"])
+
+
+def create_path(step: Step) -> str:
+    if step.kind == "channel":
+        return "/channels/passthrough"
+    if step.kind == "target":
+        return "/targets/srt"
+    proto, mode = step.body.get("protocol"), step.body.get("srt_mode")
+    if proto in ("udp", "rtp"):
+        return "/sources/udpRtp"
+    return "/sources/srtPushListener" if mode == "push" else "/sources/srtPullCaller"
+
+
+def update_path(step: Step) -> str:
+    return {
+        "source": f"/sources/{step.zen_id}",
+        "channel": f"/channels/passthrough/{step.zen_id}",
+        "target": f"/targets/srt/{step.zen_id}",
+    }[step.kind]
+
+
+@dataclass
+class Result:
+    kind: str
+    name: str
+    row: int | None
+    outcome: str
+    zen_id: int | None = None
+    message: str | None = None
+
+
+@dataclass
+class Outcome:
+    results: list[Result] = field(default_factory=list)
+    rows: dict[int, list[int | None]] = field(default_factory=dict)  # sheet row → 3 ids
+
+    def counts(self) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for r in self.results:
+            out[r.outcome] = out.get(r.outcome, 0) + 1
+        return out
+
+
+def _unique_steps(plan: Plan):
+    """Each object once (its first row), with what it depends on, by kind."""
+    steps: dict[str, dict[str, tuple[Step, int]]] = {k: {} for k in KINDS}
+    needs: dict[tuple[str, str], tuple[str, str]] = {}
+    for p in plan.paths:
+        by_kind = {s.kind: s for s in p.steps}
+        for s in p.steps:
+            if s.shared_with is None and s.name not in steps[s.kind]:
+                steps[s.kind][s.name] = (s, p.row)
+        if "channel" in by_kind:
+            needs[("channel", by_kind["channel"].name)] = ("source", by_kind["source"].name)
+        if "target" in by_kind:
+            needs[("target", by_kind["target"].name)] = ("channel", by_kind["channel"].name)
+    return steps, needs
+
+
+def _body(step: Step, dep_id: int | None) -> dict[str, Any]:
+    body = dict(step.body)
+    if step.kind == "channel":
+        body["sources"] = [{"source_id": dep_id, "primary": True}]
+    elif step.kind == "target":
+        body["passthrough_channel_id"] = dep_id
+    if step.action == UPDATE:
+        allowed = _update_fields(step.kind)
+        body = {k: v for k, v in body.items() if k in allowed}
+    return {k: v for k, v in body.items() if v is not None}
+
+
+def run(
+    plan: Plan,
+    new_client: Callable[[], Any],
+    *,
+    dry_run: bool,
+    audit: Callable[[Result, str, int | None, str], None] | None = None,
+    progress: Callable[[Result], None] | None = None,
+) -> Outcome:
+    """Apply `plan`. `new_client()` gives a ZenClient per worker thread.
+
+    `audit(result, action, status_code, text)` records each request sent;
+    `progress(result)` hears about each object as it finishes. Both are
+    called from this thread, not the workers.
+    """
+    if not plan.ok:
+        raise ValueError("The plan has errors; fix them and plan again.")
+    steps, needs = _unique_steps(plan)
+    ids: dict[tuple[str, str], int | None] = {}
+    good: set[tuple[str, str]] = set()  # done, or would be in a dry run
+    out = Outcome()
+
+    def finish(r: Result, action: str = "", status: int | None = None, text: str = "") -> None:
+        out.results.append(r)
+        if r.outcome not in (SKIPPED, FAILED):
+            good.add((r.kind, r.name))
+            ids[(r.kind, r.name)] = r.zen_id
+        if audit and action:
+            audit(r, action, status, text)
+        if progress:
+            progress(r)
+
+    local = threading.local()  # one client (and HTTP session) per worker thread
+
+    def call(step: Step, body: dict[str, Any]):
+        client = getattr(local, "client", None)
+        if client is None:
+            client = local.client = new_client()
+        try:
+            if step.action == CREATE:
+                return client.request("POST", create_path(step), json=body), None
+            return client.request("PUT", update_path(step), json=body), None
+        except ZenAPIError as e:
+            return None, e
+
+    for kind in KINDS:
+        work = []
+        for name, (step, row) in steps[kind].items():
+            dep = needs.get((kind, name))
+            if step.action == ERROR:  # plan.ok rules this out; belt and braces
+                finish(Result(kind, name, row, FAILED, message="; ".join(step.messages)))
+                continue
+            if dep is not None and dep not in good:
+                finish(Result(kind, name, row, SKIPPED, message=f"its {dep[0]} {dep[1]} failed"))
+                continue
+            if step.action == UNCHANGED:
+                finish(Result(kind, name, row, SAME, step.zen_id))
+                continue
+            body = _body(step, ids.get(dep) if dep else None)
+            if dry_run:
+                outcome = WOULD_CREATE if step.action == CREATE else WOULD_UPDATE
+                finish(
+                    Result(kind, name, row, outcome, step.zen_id),
+                    f"{step.action} (workbook)",
+                    None,
+                    masked_text(json.dumps(body)),
+                )
+                continue
+            work.append((step, row, body))
+        with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+            futures = [(w, pool.submit(call, w[0], w[2])) for w in work]
+            for (step, row, body), fut in futures:
+                resp, err = fut.result()
+                sent = masked_text(json.dumps(body))
+                action = f"{step.action} (workbook)"
+                if err is not None:
+                    reply = masked_text(err.body or str(err))
+                    finish(
+                        Result(kind, step.name, row, FAILED, step.zen_id, str(err)),
+                        action,
+                        err.status_code,
+                        f"{sent}\n{reply}",
+                    )
+                    continue
+                new_id = resp.result.get("id") if isinstance(resp.result, dict) else None
+                zen_id = step.zen_id if step.action == UPDATE else new_id
+                if step.action == CREATE and zen_id is None:
+                    finish(
+                        Result(
+                            kind,
+                            step.name,
+                            row,
+                            FAILED,
+                            message="ZEN Master answered but returned no id; check it there",
+                        ),
+                        action,
+                        resp.status_code,
+                        f"{sent}\n{masked_text(resp.text)}",
+                    )
+                    continue
+                outcome = CREATED if step.action == CREATE else UPDATED
+                finish(
+                    Result(kind, step.name, row, outcome, int(zen_id)),
+                    action,
+                    resp.status_code,
+                    f"{sent}\n{masked_text(resp.text)}",
+                )
+
+    for p in plan.paths:
+        by_kind = {s.kind: s.name for s in p.steps}
+        out.rows[p.row] = [ids.get((k, by_kind[k])) if k in by_kind else None for k in KINDS]
+    return out
+
+
+def fingerprint(plan: Plan) -> str:
+    """What the plan would do, as a short hash: Apply checks ZEN hasn't changed since."""
+    import hashlib
+
+    shape = [
+        (p.row, p.action, [(s.kind, s.name, s.action, s.zen_id) for s in p.steps])
+        for p in sorted(plan.paths, key=lambda p: p.row)
+    ]
+    return hashlib.sha256(json.dumps([shape, plan.problems]).encode()).hexdigest()[:16]
+
+
+def with_ids(data: bytes, rows: dict[str, list[int | None]]) -> bytes:
+    """The uploaded workbook with each Paths row's ZEN ids filled in."""
+    import io
+
+    from openpyxl import load_workbook
+
+    from app.zen.workbook import SHEETS
+
+    wb = load_workbook(io.BytesIO(data))
+    ws = wb["Paths"]
+    headers = {str(c.value).strip().lower(): c.column for c in ws[1] if c.value}
+    cols = [
+        headers.get(next(c.header for c in SHEETS["Paths"] if c.key == key).lower())
+        for key in ("source_id", "channel_id", "target_id")
+    ]
+    for row, ids in rows.items():
+        for col, zen_id in zip(cols, ids, strict=False):
+            if col and zen_id is not None:
+                ws.cell(int(row), col).value = zen_id
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+# ---- running it in the background ----------------------------------------------------
+
+
+def start(app: Any, run_id: int, plan: Plan) -> None:
+    """Run an ApplyRun in a background thread (inline when APPLY_INLINE is set, as in tests)."""
+    if app.config.get("APPLY_INLINE"):
+        _execute(app, run_id, plan)
+        return
+    threading.Thread(target=_execute, args=(app, run_id, plan), daemon=True).start()
+
+
+def _execute(app: Any, run_id: int, plan: Plan) -> None:
+    from datetime import UTC, datetime
+
+    from app.crypto import decrypt
+    from app.manage.service import _audit_new
+    from app.models import AdminEvent, ApplyItem, ApplyRun, User, db
+    from app.zen.client import ZenClient
+    from app.zen.sync import sync_account
+
+    with app.app_context():
+        run_row = db.session.get(ApplyRun, run_id)
+        account, user = run_row.account, db.session.get(User, run_row.user_id)
+        base, key = account.api_base, decrypt(account.api_key_encrypted)
+        timeout = app.config["ZEN_TIMEOUT"]
+        run_row.status = "running"
+        db.session.commit()
+
+        def audit(r: Result, action: str, status: int | None, text: str) -> None:
+            if user is not None:
+                label = f"{r.kind.capitalize()} {r.name} (workbook{'' if r.zen_id else ', new'})"
+                _audit_new(user, account, label, action, status, text, run_row.dry_run)
+
+        def progress(r: Result) -> None:
+            db.session.add(
+                ApplyItem(
+                    run_id=run_id,
+                    kind=r.kind,
+                    name=r.name[:255],
+                    row=r.row,
+                    outcome=r.outcome,
+                    zen_id=r.zen_id,
+                    message=r.message,
+                )
+            )
+            db.session.commit()
+
+        try:
+            result = run(
+                plan,
+                lambda: ZenClient(base, key, timeout=timeout),
+                dry_run=run_row.dry_run,
+                audit=audit,
+                progress=progress,
+            )
+            run_row.rows_json = json.dumps({"rows": {str(k): v for k, v in result.rows.items()}})
+            run_row.status = "done"
+            counts = result.counts()
+            summary = ", ".join(f"{n} {k.replace('_', ' ')}" for k, n in sorted(counts.items()))
+        except Exception as e:  # noqa: BLE001 - recorded on the run, shown on its page
+            db.session.rollback()
+            run_row = db.session.get(ApplyRun, run_id)
+            run_row.status, run_row.error = "failed", str(e)[:2000]
+            summary = f"stopped: {e}"
+            app.logger.exception("workbook apply %s failed", run_id)
+        run_row.finished_at = datetime.now(UTC)
+        db.session.add(
+            AdminEvent(
+                actor_id=run_row.user_id,
+                category="zen_account",
+                action="dry run" if run_row.dry_run else "apply",
+                summary=(
+                    f"{'Dry run of' if run_row.dry_run else 'Applied'} workbook "
+                    f"{run_row.filename[:80]} to {account.label}: {summary}"
+                )[:2000],
+                target=account.label,
+            )
+        )
+        db.session.commit()
+        if not run_row.dry_run and run_row.status == "done":
+            try:
+                sync_account(account)
+            except Exception:  # noqa: BLE001 - the next sync catches up
+                app.logger.warning("sync after apply %s failed", run_id)

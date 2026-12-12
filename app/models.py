@@ -339,3 +339,98 @@ class AdminEvent(Base):
 
     def __repr__(self) -> str:
         return f"<AdminEvent {self.category}.{self.action} by {self.actor_id}>"
+
+
+class WorkbookUpload(Base):
+    """An uploaded workbook, kept between Plan and Apply (and for the results download).
+
+    Encrypted at rest: workbooks hold passphrases. Removed after UPLOAD_KEEP_HOURS.
+    """
+
+    __tablename__ = "workbook_uploads"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("zen_accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    data_encrypted: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False, index=True
+    )
+
+    account: Mapped[ZenAccount] = relationship()
+
+
+class ApplyRun(Base):
+    """One Apply (or dry run) of a planned workbook, and how it went."""
+
+    __tablename__ = "apply_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    upload_id: Mapped[int | None] = mapped_column(
+        ForeignKey("workbook_uploads.id", ondelete="SET NULL"), nullable=True
+    )
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("zen_accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    user_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    dry_run: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # queued → running → done | failed
+    status: Mapped[str] = mapped_column(String(16), default="queued", nullable=False)
+    total: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # {"rows": {"<sheet row>": [source_id, channel_id, target_id]}} for the download.
+    rows_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False, index=True
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    account: Mapped[ZenAccount] = relationship()
+    upload: Mapped[WorkbookUpload | None] = relationship()
+    items: Mapped[list[ApplyItem]] = relationship(
+        back_populates="run", cascade="all, delete-orphan", order_by="ApplyItem.id"
+    )
+
+    @property
+    def rows(self) -> dict[str, list[int | None]]:
+        return json.loads(self.rows_json).get("rows", {}) if self.rows_json else {}
+
+    @property
+    def counts(self) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for item in self.items:
+            out[item.outcome] = out.get(item.outcome, 0) + 1
+        return out
+
+    @property
+    def done(self) -> bool:
+        return self.status in ("done", "failed")
+
+
+class ApplyItem(Base):
+    """What happened to one object in an ApplyRun."""
+
+    __tablename__ = "apply_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(
+        ForeignKey("apply_runs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    row: Mapped[int | None] = mapped_column(Integer, nullable=True)  # first sheet row using it
+    # created, updated, unchanged, skipped, failed, would_create, would_update
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False)
+    zen_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    run: Mapped[ApplyRun] = relationship(back_populates="items")

@@ -6,6 +6,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.37] - 2026-12-11
+
+### ✨ Added
+- **Workbook apply** (#32). A plan with no errors now offers **Dry run**
+  and **Apply to ZEN Master**. Apply needs a ticked "I've reviewed this
+  plan" box.
+  - **Re-checks first:** just before it starts, it reads ZEN Master and
+    plans again. If anything changed since your plan, it stops and shows
+    the new plan.
+  - **Creates in dependency order:** sources, then channels pointing at
+    their source's id, then targets pointing at their channel's id. It
+    runs 4 at a time in the background, with a live progress page.
+  - **Updates only what ZEN's update endpoints accept.** It never deletes
+    and never clears a field.
+  - **A failure skips only what depends on it**, and the rest carries on.
+    Re-plan and apply again: what was created now shows as unchanged.
+  - **Audited:** every create and update is in the audit log, with
+    passphrases masked. Each run is in the admin log and listed under
+    **Recent runs** on the Workbook page.
+  - **Download:** after a run, get the workbook back with **ZEN source,
+    channel and target IDs** filled in on each row.
+- Uploaded workbooks are kept **encrypted** between Plan and Apply, and
+  deleted after 24 hours.
+
 ## [0.0.36] - 2026-12-11
 
 ### 🐛 Fixed
