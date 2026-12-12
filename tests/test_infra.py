@@ -86,7 +86,7 @@ def build(sources, channels=(), targets=()):
 def test_clusters_broadcasters_and_where():
     page = build([])
     mxc, aws = sorted(page.clusters, key=lambda c: c.name, reverse=True)
-    assert (mxc.name, mxc.where, aws.where) == ("MXC", "On-prem / manual", "AWS · us-east-1")
+    assert (mxc.name, mxc.where, aws.where) == ("MXC", "Manual", "AWS · us-east-1")
     assert aws.input_limit == 900
     b1, b2 = mxc.broadcasters
     assert (b1.cpu, b1.ram, b1.inputs, b1.outputs) == (37.4, 61, 2, 0) and not b1.backup
