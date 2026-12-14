@@ -301,7 +301,8 @@ Release notes use the CHANGELOG section's headings (🚀 Added, 💄 Changed, �
 
 ## 🛣️ Next up
 
-- Create manual clusters and broadcasters from the workbook
-  ([#32](https://github.com/jj358mhz/zixi-control-console/issues/32))
+- Workbook: cloud (AWS, GCP, Azure, Linode) clusters and access tags
+  ([#32](https://github.com/jj358mhz/zixi-control-console/issues/32)).
+  Manual clusters and broadcasters are done.
 - Demux sources (one per program of an MPTS feed), if needed
 - Live events
