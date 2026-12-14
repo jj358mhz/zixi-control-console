@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.41] - 2026-12-14
+
+### 📚 Docs
+- **CLAUDE.md** for working on the repo:
+  - the public-repo rule
+  - commands, including formatting the whole repo and checking migrations
+  - the release flow
+  - the layout and conventions
+  - ZEN Master API behaviour found on live accounts
+- **README Next up** links the follow-up issues #53 to #56. The workbook
+  issue #32 is closed, now that commissioning from a workbook works end to
+  end.
+
 ## [0.0.40] - 2026-12-11
 
 ### ✨ Added

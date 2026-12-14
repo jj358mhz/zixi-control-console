@@ -48,7 +48,7 @@ release. Otherwise stop at an open PR.
 4. Two "Deploy to Utility Pi" runs follow, one for main and one for the tag.
    Confirm their logs end `Deploy complete: <sha> as vX.Y.Z`.
 
-Docs-only PRs don't bump the version. Mention them in the next release's notes.
+A docs-only PR can skip the version bump and ride along in the next release's notes, unless the owner asks for its own m/r/t, which then gets a version.
 
 ## Layout
 
