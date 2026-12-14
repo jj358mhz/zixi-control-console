@@ -86,8 +86,7 @@ HTMX, SQLite, no build step.
   checked (table ID, length, CRC-32) and confirmed before it goes into the
   live stream, honours dry-run, and is audited. The page also lists the
   SCTE-35 messages ZEN Master logged on the source in the last 6 hours.
-- 📗 **Commissioning workbook** (admins, ZEN Accounts → Workbook,
-  [#32](https://github.com/jj358mhz/zixi-control-console/issues/32)):
+- 📗 **Commissioning workbook** (admins, ZEN Accounts → Workbook):
   - **The format:** an Excel template where each row is a full path (source
     → pass-through channel → SRT target), a source and its channel, or a
     source alone. Sources can be SRT (Listener or Caller), UDP or RTP, with
@@ -301,7 +300,11 @@ Release notes use the CHANGELOG section's headings (🚀 Added, 💄 Changed, �
 
 ## 🛣️ Next up
 
-- Create manual clusters and broadcasters from the workbook
-  ([#32](https://github.com/jj358mhz/zixi-control-console/issues/32))
-- Demux sources (one per program of an MPTS feed), if needed
+- Verify broadcaster create against a live ZEN Master
+  ([#53](https://github.com/jj358mhz/zixi-control-console/issues/53))
+- Workbook: cloud (AWS, GCP, Azure, Linode) clusters
+  ([#54](https://github.com/jj358mhz/zixi-control-console/issues/54)) and
+  access tags ([#55](https://github.com/jj358mhz/zixi-control-console/issues/55))
+- Demux sources, one per program of an MPTS feed, if needed
+  ([#56](https://github.com/jj358mhz/zixi-control-console/issues/56))
 - Live events
