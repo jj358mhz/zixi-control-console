@@ -394,6 +394,7 @@ SECRET_WORDS = (
     "activation_key",
     "auth_param",
     "credentials",
+    "user_data",  # a cloud cluster's start-up script
 )
 
 

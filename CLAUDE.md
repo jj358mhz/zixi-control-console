@@ -62,6 +62,7 @@ A docs-only PR can skip the version bump and ride along in the next release's no
   - `workbook.py`: the commissioning workbook's columns, template and export
   - `importer.py`: reads a workbook and plans it against ZEN
   - `apply.py`: runs a plan, in the background
+  - `cluster_config.py`: a cluster's setup view, and the manual-cluster form
   - `clusters.py`, `mux.py`, `status.py`, `stats.py`, `events.py`, `scte35.py`:
     read-only views
 - `app/objects`, `app/manage`, `app/router`, `app/infra`, `app/admin`,

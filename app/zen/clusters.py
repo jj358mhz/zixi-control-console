@@ -122,6 +122,10 @@ class Cluster:
     hidden: bool = False  # known only from objects on it: the API key can't see the cluster
 
     @property
+    def manual(self) -> bool:
+        return self.where == "Manual"
+
+    @property
     def bx_ports(self) -> int:
         return sum(len(b.ports) for b in self.broadcasters)
 

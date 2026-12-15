@@ -6,6 +6,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.42] - 2026-12-14
+
+### ✨ Added
+- **Cluster setup on the Clusters page.** Each cluster has a **Setup**
+  section, read from ZEN Master (`GET /clusters/{id}`) when opened:
+  - general settings: type, region, DNS prefix, access tags, alternate
+    cluster, event profile, termination protection
+  - access and security: auth mode, DTLS, unmanaged inputs and outputs,
+    external auth
+  - ports, bandwidth and transcode limits, load balancing, SCTE-35 reports,
+    AgentZ
+  - billing codes, and for cloud clusters the instance, network and image
+    settings
+  Passwords, keys and the activation key only show as Set or Not set.
+- **Create and edit manual clusters** (admins). **New cluster** on the
+  Clusters page, and **Edit** on each manual cluster. The form covers what
+  ZEN Master needs (name, DNS prefix, access tags, auth mode, DTLS, HTTP
+  port) plus the common options. It checks names, DNS prefixes and the
+  global password, then shows exactly what's sent before anything goes to
+  ZEN Master. Edits send only the changed fields. Both honour dry run and
+  are audited, with the global password masked. Cloud clusters stay in ZEN
+  Master.
+- **Raw view for clusters** (admins), secrets masked, like the broadcaster
+  one.
+
+### 🔒 Security
+- A cloud cluster's `user_data` (its start-up script) is masked wherever
+  replies are shown or logged.
+
 ## [0.0.41] - 2026-12-14
 
 ### 📚 Docs

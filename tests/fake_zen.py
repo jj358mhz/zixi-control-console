@@ -172,6 +172,18 @@ class FakeZen:
             return FakeResponse(200, {"success": True, "result": result})
         if method == "GET" and path in self.lookups:
             return FakeResponse(200, {"success": True, "result": deepcopy(self.lookups[path])})
+        m = re.fullmatch(r"/clusters/(?:manual/)?(\d+)", path)
+        if m and method in ("GET", "PUT"):
+            row = next((c for c in self.lookups["/clusters"] if c["id"] == int(m.group(1))), None)
+            if row is None:
+                return FakeResponse(404, {"success": False, "message": "Not found"})
+            if method == "PUT":
+                if "/manual/" not in path:
+                    return FakeResponse(404, {"success": False, "message": f"No route PUT {path}"})
+                row.update(json)
+                if "resource_tag_ids" in json:
+                    row["resourceTags"] = [{"id": t} for t in json["resource_tag_ids"]]
+            return FakeResponse(200, {"success": True, "result": deepcopy(row)})
         if method == "POST" and path in ("/clusters/manual", "/broadcasters"):
             self.next_id += 1
             row = {"id": self.next_id, "generalStatus": "pending", **json}

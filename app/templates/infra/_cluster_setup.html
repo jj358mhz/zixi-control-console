@@ -1,0 +1,18 @@
+{% if error %}<p class="text-error">Couldn't read the cluster's settings: {{ error }}</p>
+{% elif not sections %}<p class="muted">ZEN Master returned no settings for this cluster.</p>
+{% else %}
+<div class="cl-setup">
+    {% for s in sections %}
+    <div class="cl-setup__group">
+        <h4 class="cl-sub">{{ s.title }}</h4>
+        <dl class="cl-setup__list">
+            {% for i in s.items %}
+            <dt>{{ i.label }}</dt>
+            <dd{% if i.mono %} class="mono"{% endif %}>{% if i.value in ('Set', 'Not set') %}<span class="badge badge--muted">{{ i.value }}</span>{% else %}{{ i.value }}{% endif %}</dd>
+            {% endfor %}
+        </dl>
+    </div>
+    {% endfor %}
+</div>
+<p class="muted cl-note">Passwords and keys only show whether they're set.</p>
+{% endif %}

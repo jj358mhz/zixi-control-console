@@ -3163,3 +3163,35 @@ textarea.mf__input {
 .plan__total--waits .plan__num {
     color: var(--st-pending);
 }
+
+/* ==========================================================================
+   46. Cluster setup
+   ========================================================================== */
+
+.cl-card__links {
+    margin-left: auto;
+    font-size: 13px;
+}
+
+.cl-setup {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 4px 28px;
+}
+
+.cl-setup__list {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 4px 14px;
+    margin: 0;
+    font-size: 13px;
+}
+
+.cl-setup__list dt {
+    color: var(--text-secondary);
+}
+
+.cl-setup__list dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
