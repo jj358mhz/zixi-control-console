@@ -48,7 +48,10 @@ LOOKUP_PATHS = {
     "transcoding_profiles": "/transcoding_profiles",
     "aws_accounts": "/aws_accounts",
     "pid_mapping_profiles": "/pid_mapping",
-    "remote_access": "/remote_access",
+    # A broadcaster's remote_access_key_id is one of these SSH tunnel keys
+    # (ZEN Master: Configuration → SSH Security & Keys), not a Remote Access
+    # profile (/remote_access).
+    "ssh_keys": "/access_keys",
 }
 LOOKUP_TTL_SECONDS = 60
 

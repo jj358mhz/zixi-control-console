@@ -150,7 +150,7 @@ def test_broadcaster_rules():
     assert by["mxc-bx-1"].steps[0].body["broadcaster_cluster_id"] is None  # filled at apply
     assert by["mxc-bx-1"].steps[0].body["remote_access_key_id"] == 5
     assert "API user is required" in " ".join(by["no-creds"].errors)
-    assert "remote access key “nope” isn't in ZEN" in " ".join(by["bad-key"].errors)
+    assert "SSH key “nope” isn't in ZEN" in " ".join(by["bad-key"].errors)
     assert "cluster “GHOST” isn't in ZEN" in " ".join(by["orphan"].errors)
 
 
@@ -263,7 +263,7 @@ def test_export_round_trips_cluster_settings_without_passwords():
                     "status": {"ip": "1.2.3.4"},
                 }
             ],
-            "remote_access": [{"id": 5, "name": "bx-tunnel"}],
+            "ssh_keys": [{"id": 5, "name": "bx-tunnel"}],
         },
     )
     (c,) = res.sheets["Clusters"]
@@ -282,3 +282,16 @@ def test_export_round_trips_cluster_settings_without_passwords():
         "1.2.3.4",
     )
     assert "api_password" not in b and "s3cret" not in repr(res.sheets)
+
+
+def test_broadcaster_keys_are_ssh_keys_not_remote_access_profiles(account, zen):
+    """remote_access_key_id is an SSH tunnel key (GET /access_keys), not a
+    Remote Access profile (GET /remote_access)."""
+    from app.zen.sync import client_for
+
+    zen_state = imp.read_zen(client_for(account))
+    assert [k["name"] for k in zen_state.remote_access] == ["bx-tunnel"]
+    bxs = [NEW_BX, {**NEW_BX, "name": "profile-name", "remote_access": "bx-profile"}]
+    by = infra(plan(book([NEW_CLUSTER], bxs), zen_state))
+    assert by["mxc-bx-1"].steps[0].body["remote_access_key_id"] == 5
+    assert "SSH key “bx-profile” isn't in ZEN" in " ".join(by["profile-name"].errors)

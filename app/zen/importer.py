@@ -270,9 +270,9 @@ def read_zen(client: Any) -> ZenState:
             errors.append(f"Couldn't read ZEN's {key.replace('_', ' ')}: {e}")
     remote, remote_error = [], None
     try:
-        remote = _rows(client.get(LOOKUP_PATHS["remote_access"]))
+        remote = _rows(client.get(LOOKUP_PATHS["ssh_keys"]))
     except Exception as e:  # noqa: BLE001 - only matters for new broadcasters
-        remote_error = f"Couldn't read ZEN's remote access keys: {e}"
+        remote_error = f"Couldn't read ZEN's SSH keys (Configuration → SSH Security & Keys): {e}"
     return ZenState(
         remote_access=remote,
         remote_access_error=remote_error,
@@ -1038,7 +1038,7 @@ def _plan_infra(parsed: Parsed, zen: ZenState, res: _Resolver, problems: list[st
             if key_id is None:
                 errs.append(
                     zen.remote_access_error
-                    or f"remote access key “{v['remote_access']}” isn't in ZEN"
+                    or f"SSH key “{v['remote_access']}” isn't in ZEN (Configuration → SSH Security & Keys)"
                 )
             body["remote_access_key_id"] = key_id
         current = bxs.get(name)

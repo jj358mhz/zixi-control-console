@@ -428,7 +428,8 @@ SHEETS: dict[str, list[Column]] = {
         Column(
             "remote_access",
             "Remote access key",
-            "Name of the ZEN remote access key for the broadcaster's SSH tunnel.",
+            "Name of the SSH key for the broadcaster's tunnel to ZEN "
+            "(ZEN Master: Configuration → SSH Security & Keys).",
             width=18,
         ),
         Column("notes", "Notes", "Free text.", width=30),
@@ -1015,7 +1016,7 @@ def export_rows(
     def label(choices: dict[str, Any], value: Any) -> str | None:
         return next((k for k, v in choices.items() if v == value), None)
 
-    remote_names = _names(lookups.get("remote_access", []))
+    remote_names = _names(lookups.get("ssh_keys", []))
     cluster_rows = []
     for c in sorted(clusters, key=lambda c: str(c.get("name"))):
         manual = cluster_type(c) == "Manual"
@@ -1071,7 +1072,7 @@ def export_account(client: Any, label: str) -> tuple[bytes, Export]:
         "broadcasters",
         "event_profiles",
         "pid_mapping_profiles",
-        "remote_access",
+        "ssh_keys",
     ):
         try:
             lookups[key] = _rows(client.get(LOOKUP_PATHS[key]))

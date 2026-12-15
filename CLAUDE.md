@@ -96,6 +96,10 @@ A docs-only PR can skip the version bump and ride along in the next release's no
   - Creating a source needs **Write** on both (otherwise HTTP 500
     `Unauthorized`).
   - Objects are visible only if they carry the role's tag.
+- **A broadcaster's `remote_access_key_id`** is an SSH tunnel key
+  (`GET /access_keys`; in ZEN Master, Configuration → SSH Security & Keys),
+  not a Remote Access profile (`GET /remote_access`, which points at one of
+  those keys itself).
 - **SRT targets:** `encryption` accepts only `aes128`, `aes192` or `aes256`.
   An unencrypted target omits the field, since `"none"` is rejected.
 - **`GET /targets` rows** have no `status`; it's only in `GET /targets/{type}/{id}`.
