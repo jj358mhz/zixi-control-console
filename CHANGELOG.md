@@ -6,6 +6,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.53] - 2026-12-15
+
+### ✨ Added
+- **Events key** (#63). Each ZEN account can have a second API key, used
+  only to read the events log. ZEN Master shows events only to
+  administrator keys, so this one is created with **Read only** and
+  **Administrator** ticked. It can read the whole account and change
+  nothing, while the main key stays limited by its role.
+  - Set or remove it under ZEN Accounts → Edit, with its expiry date. It is
+    stored encrypted and shown masked, and changes are recorded in Admin
+    Activity.
+  - **Test** on ZEN Accounts also checks the events key.
+  - Every Events panel (sources, channels, targets, broadcasters) uses it
+    when it's set. An empty panel on an account without one says to add it.
+
+### 🐛 Fixed
+- **Events paging matches live ZEN Master,** which sends events newest
+  first, not oldest first as its docs suggest. A full page is kept and the
+  next request ends at its oldest event, so no request is wasted. An
+  oldest-first reply is still handled.
+
 ## [0.0.52] - 2026-12-15
 
 ### ✨ Added

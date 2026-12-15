@@ -28,10 +28,12 @@ from app.zen.client import ZenAPIError, ZenClient
 from app.zen.status import live_numbers
 
 
-def client_for(account: ZenAccount) -> ZenClient:
+def client_for(account: ZenAccount, *, events: bool = False) -> ZenClient:
+    """A client for the account. `events=True`: with its events key, if it has one."""
+    key = account.events_key_encrypted if events and account.events_key_encrypted else None
     return ZenClient(
         account.api_base,
-        decrypt(account.api_key_encrypted),
+        decrypt(key or account.api_key_encrypted),
         timeout=current_app.config["ZEN_TIMEOUT"],
     )
 

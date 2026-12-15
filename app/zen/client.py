@@ -228,11 +228,14 @@ class ZenClient:
     ) -> tuple[list[dict[str, Any]], bool]:
         """GET /events between two UTC times, newest first, in at most `max_pages` requests.
 
-        ZEN Master pages events oldest first (`offset` = the last id read), so
-        following its pages would fill the limit with the oldest events. This
-        walks the window backwards in time slices instead: a slice that comes
-        back in one page is kept whole; one that fills the page is asked again,
-        shorter, sized from how far that page's events reached. So when the limit runs out, what's missing is the oldest.
+        ZEN Master sends at most `page_size` events a request. A live account
+        sends them newest first; the docs suggest oldest first. Either way this
+        reads the window from its end backwards, so when the limit runs out,
+        what's missing is the oldest:
+        - newest first: a full page is kept, and the next request ends at its
+          oldest event;
+        - oldest first: a full page is the slice's oldest, so it's dropped and
+          a shorter, newer slice is asked for, sized from how far it reached.
 
         Returns (events, complete): complete is False when the limit ran out
         before `start`.
@@ -249,15 +252,21 @@ class ZenClient:
             if not isinstance(page, list):
                 raise ZenAPIError("Expected a list from /events")
             page = [r for r in page if isinstance(r, dict)]
-            if len(page) >= page_size and span > timedelta(seconds=2):
-                # Too many in this slice. The page is its oldest events, so how
-                # far its last one reaches says how dense they are: ask for a
-                # newer slice about half that long, sure to fit in one page.
-                reach = (parse_iso(page[-1].get("event_date")) or lo) - lo
+            full = len(page) >= page_size
+            dates = [d for d in (parse_iso(r.get("event_date")) for r in page) if d is not None]
+            newest_first = len(dates) > 1 and dates[0] > dates[-1]
+            if full and not newest_first and span > timedelta(seconds=2):
+                reach = (dates[-1] if dates else lo) - lo
                 span = min(span / 2, max(reach / 2, timedelta(seconds=1)))
                 continue
             for r in page:  # ids dedupe the events on a slice boundary
                 rows[r.get("id", id(r))] = r
+            if full and newest_first:
+                # Carry on from this page's oldest event (ZEN's `to` is in whole
+                # seconds, so that second is asked for again; ids dedupe it).
+                oldest = min(dates)
+                hi = oldest if oldest < hi - timedelta(seconds=1) else hi - timedelta(seconds=1)
+                continue
             hi = lo
             # Size the next slice for about half a page at this slice's rate.
             span *= min(8.0, max(1.0, page_size / (2 * max(len(page), 1))))

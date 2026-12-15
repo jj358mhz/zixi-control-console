@@ -208,6 +208,7 @@ def broadcaster_events(account_id: int, bx_id: int):
         ranges=zen_events.RANGES,
         type_labels=zen_events.TYPE_LABELS,
         type_status=zen_events.TYPE_STATUS,
+        events_key=bool(account.events_key_encrypted),
         events_url=url_for("infra.broadcaster_events", account_id=account.id, bx_id=bx_id),
         events_target=f"#bx-events-body-{account.id}-{bx_id}",
     )

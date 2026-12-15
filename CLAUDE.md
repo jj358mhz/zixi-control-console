@@ -118,11 +118,15 @@ A docs-only PR can skip the version bump and ride along in the next release's no
 - **A role has exactly one tag** (`resource_tag_id`), and sees only objects
   carrying it. A workbook's new tags get negative placeholder ids at plan
   (`Plan.new_tags`); `apply._body` swaps in the real ids.
-- **`GET /events` returns nothing** for a non-admin key, even with a `from`/`to`
-  window and an object filter (checked live, December 2026). The Events panel is
-  empty with one. Expect it to need an admin key.
-- **`GET /events` pages oldest first** (1000 a page, `offset` = the last id).
-  `ZenClient.events` slices the time window backwards instead, so a request
-  limit drops the oldest events, not the newest.
+- **The events log needs an administrator key.** A role-limited key gets `[]`
+  from `GET /events`, filtered or not, and no role permission changes that
+  (Zixi confirmed). Each account can hold a second **events key** (Read only +
+  Administrator), used only by `client_for(account, events=True)`.
+- **`GET /events` pages newest first** on a live account (the docs imply
+  oldest first). `ZenClient.events` handles both, reading backwards from the
+  window's end, so a request limit drops the oldest events.
+- **Filter by numeric ids.** `?broadcaster=` wants the broadcaster's numeric id,
+  not its name or the short code in ZEN Master's page URLs. Event ids are strings.
+- **Incidents aren't in the API** (confirmed by Zixi).
 - **`activeStates` entries carry `created_at`** (when the alert started), kept
   as `since` on each alert.

@@ -546,7 +546,7 @@ def events_for(
     param, object_type = keys
     _, span = zen_events.RANGES.get(range_key, zen_events.RANGES[zen_events.DEFAULT_RANGE])
     end = datetime.now(UTC)
-    client = client_for(account)
+    client = client_for(account, events=True)
     if param:
         rows, complete = client.events(
             end - span,

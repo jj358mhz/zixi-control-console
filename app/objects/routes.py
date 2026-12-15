@@ -387,6 +387,7 @@ def events_view(object_id: int):
         ranges=zen_events.RANGES,
         type_labels=zen_events.TYPE_LABELS,
         type_status=zen_events.TYPE_STATUS,
+        events_key=bool(obj.account.events_key_encrypted),
     )
 
 

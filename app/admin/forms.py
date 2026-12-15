@@ -40,6 +40,19 @@ class ZenAccountForm(FlaskForm):
         description="The key's Expiration Date in ZEN Master, which its API doesn't report. "
         "Admins see a warning from 30 days before. Update it when you paste a new key.",
     )
+    events_key = PasswordField(
+        "Events key",
+        validators=[Optional(), Length(max=500)],
+        description="Optional. ZEN Master shows its events log only to administrator keys, so "
+        "create a second key with Read only and Administrator ticked and paste it here. "
+        "The console uses it for nothing but reading events; it can't change anything. "
+        "Blank: unchanged.",
+        render_kw={"autocomplete": "off"},
+    )
+    events_key_expires_on = DateField(
+        "Events key expires on", validators=[Optional()], description="Its Expiration Date."
+    )
+    remove_events_key = BooleanField("Remove the events key")
     submit = SubmitField("Save")
 
 

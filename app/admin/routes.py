@@ -81,6 +81,9 @@ def _safe_next(default: str) -> str:
 def list_accounts():
     accounts = db.session.query(ZenAccount).order_by(ZenAccount.label).all()
     previews = {a.id: mask(decrypt(a.api_key_encrypted)) for a in accounts}
+    event_previews = {
+        a.id: mask(decrypt(a.events_key_encrypted)) for a in accounts if a.events_key_encrypted
+    }
     active = {
         a.id: {
             k: sum(1 for o in a.objects if o.is_active and o.kind == k)
@@ -89,7 +92,11 @@ def list_accounts():
         for a in accounts
     }
     return render_template(
-        "admin/accounts_list.html", accounts=accounts, previews=previews, active=active
+        "admin/accounts_list.html",
+        accounts=accounts,
+        previews=previews,
+        event_previews=event_previews,
+        active=active,
     )
 
 
@@ -111,6 +118,10 @@ def new_account():
                 api_base=form.api_base.data.strip().rstrip("/"),
                 api_key_encrypted=encrypt(form.api_key.data.strip()),
                 api_key_expires_on=form.api_key_expires_on.data,
+                events_key_encrypted=(
+                    encrypt(form.events_key.data.strip()) if form.events_key.data else None
+                ),
+                events_key_expires_on=form.events_key_expires_on.data,
             )
             db.session.add(account)
             record("zen_account", "create", f"Added ZEN account {label}", label)
@@ -146,6 +157,19 @@ def edit_account(account_id: int):
             if form.api_key_expires_on.data != account.api_key_expires_on:
                 changed.append("key expiry")
                 account.api_key_expires_on = form.api_key_expires_on.data
+            if form.remove_events_key.data and account.events_key_encrypted:
+                changed.append("events key removed")
+                account.events_key_encrypted = None
+                account.events_key_expires_on = None
+            elif form.events_key.data:
+                changed.append("events key")
+                account.events_key_encrypted = encrypt(form.events_key.data.strip())
+            if (
+                not form.remove_events_key.data
+                and form.events_key_expires_on.data != account.events_key_expires_on
+            ):
+                changed.append("events key expiry")
+                account.events_key_expires_on = form.events_key_expires_on.data
             record(
                 "zen_account",
                 "update",
@@ -168,6 +192,21 @@ def test_account(account_id: int):
         flash(f"{account.label}: ZEN Master refused the key — {e}", "error")
     else:
         flash(f"{account.label}: connected to ZEN Master.", "success")
+    if account.events_key_encrypted:
+        from datetime import UTC, datetime, timedelta
+
+        end = datetime.now(UTC)
+        try:
+            rows, _ = client_for(account, events=True).events(
+                end - timedelta(hours=24), end, max_pages=1
+            )
+        except ZenAPIError as e:
+            flash(f"{account.label}: ZEN Master refused the events key — {e}", "error")
+        else:
+            flash(
+                f"{account.label}: events key works ({len(rows)} events in the last 24 hours).",
+                "success",
+            )
     return redirect(url_for("admin.list_accounts"))
 
 
