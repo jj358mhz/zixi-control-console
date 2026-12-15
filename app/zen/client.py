@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import requests
 
-from app.timefmt import zen_timestamp
+from app.timefmt import parse_iso, zen_timestamp
 from app.zen.catalog import (
     ASSIGNABLE_TARGET_SUBTYPES,
     CHANNEL_LIST_KEYS,
@@ -226,31 +226,42 @@ class ZenClient:
         page_size: int = 1000,
         **filters: Any,
     ) -> tuple[list[dict[str, Any]], bool]:
-        """GET /events between two UTC times, following its offset paging.
+        """GET /events between two UTC times, newest first, in at most `max_pages` requests.
 
-        Returns (events, complete): complete is False when max_pages ran out
-        before the last page.
+        ZEN Master pages events oldest first (`offset` = the last id read), so
+        following its pages would fill the limit with the oldest events. This
+        walks the window backwards in time slices instead: a slice that comes
+        back in one page is kept whole; one that fills the page is asked again,
+        shorter, sized from how far that page's events reached. So when the limit runs out, what's missing is the oldest.
+
+        Returns (events, complete): complete is False when the limit ran out
+        before `start`.
         """
-        rows: list[dict[str, Any]] = []
-        offset: Any = None
+        rows: dict[Any, dict[str, Any]] = {}
+        hi, span = end, end - start
         for _ in range(max_pages):
-            params: dict[str, Any] = {
-                "from": zen_timestamp(start),
-                "to": zen_timestamp(end),
-                **filters,
-            }
-            if offset is not None:
-                params["offset"] = offset
-            page = self.get("/events", **params)
+            if hi <= start:
+                break
+            lo = max(start, hi - span)
+            page = self.get(
+                "/events", **{"from": zen_timestamp(lo), "to": zen_timestamp(hi)}, **filters
+            )
             if not isinstance(page, list):
                 raise ZenAPIError("Expected a list from /events")
-            rows.extend(r for r in page if isinstance(r, dict))
-            if len(page) < page_size:
-                return rows, True
-            offset = page[-1].get("id") if isinstance(page[-1], dict) else None
-            if offset is None:
-                return rows, False
-        return rows, False
+            page = [r for r in page if isinstance(r, dict)]
+            if len(page) >= page_size and span > timedelta(seconds=2):
+                # Too many in this slice. The page is its oldest events, so how
+                # far its last one reaches says how dense they are: ask for a
+                # newer slice about half that long, sure to fit in one page.
+                reach = (parse_iso(page[-1].get("event_date")) or lo) - lo
+                span = min(span / 2, max(reach / 2, timedelta(seconds=1)))
+                continue
+            for r in page:  # ids dedupe the events on a slice boundary
+                rows[r.get("id", id(r))] = r
+            hi = lo
+            # Size the next slice for about half a page at this slice's rate.
+            span *= min(8.0, max(1.0, page_size / (2 * max(len(page), 1))))
+        return list(rows.values()), hi <= start
 
     def source_preview(self, zen_id: int) -> tuple[bytes, str]:
         """The source's preview thumbnail as (bytes, content type)."""

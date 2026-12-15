@@ -9,6 +9,14 @@ def obj(kind, zen_id):
     return db.session.query(ZenObject).filter_by(kind=kind, zen_id=zen_id).one()
 
 
+def at(minutes):
+    """A timestamp in the last day: 10 hours ago plus `minutes`, as ZEN Master writes it."""
+    from datetime import UTC, datetime, timedelta
+
+    t = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=10) + timedelta(minutes=minutes)
+    return t.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
 def ev(id, object_type, object_id, when, **extra):
     return {
         "id": id,
@@ -25,7 +33,7 @@ def test_channel_events_are_filtered_by_zen_master(admin_client, account, zen):
             "a1",
             "passthrough_channel",
             10,
-            "2026-12-05T10:00:00.000Z",
+            at(0),
             event_type="info",
             short_message="older",
         ),
@@ -33,12 +41,12 @@ def test_channel_events_are_filtered_by_zen_master(admin_client, account, zen):
             "a2",
             "passthrough_channel",
             10,
-            "2026-12-05T11:00:00.000Z",
+            at(60),
             event_type="user_action",
             short_message="newer",
             message="Target removed by ops",
         ),
-        ev("a3", "passthrough_channel", 99, "2026-12-05T11:30:00.000Z", short_message="other"),
+        ev("a3", "passthrough_channel", 99, at(90), short_message="other"),
     ]
     c = obj("channel", 10)
     html = admin_client.get(f"/objects/{c.id}/events").get_data(as_text=True)
@@ -57,12 +65,12 @@ def test_srt_target_events_scan_the_account(admin_client, account, zen):
             1,
             "srt_target",
             100,
-            "2026-12-05T10:00:00.000Z",
+            at(0),
             event_type="error",
             short_message="Assignment reverted",
         ),
-        ev(2, "pull_target", 100, "2026-12-05T10:05:00.000Z", short_message="pull same id"),
-        ev(3, "srt_target", 999, "2026-12-05T10:10:00.000Z", short_message="other srt"),
+        ev(2, "pull_target", 100, at(5), short_message="pull same id"),
+        ev(3, "srt_target", 999, at(10), short_message="other srt"),
     ]
     t = obj("target", 100)
     html = admin_client.get(f"/objects/{t.id}/events?range=7d").get_data(as_text=True)
@@ -73,24 +81,40 @@ def test_srt_target_events_scan_the_account(admin_client, account, zen):
     assert not {"source", "passthrough_channel", "pull_target"} & set(q)
 
 
-def test_paging_follows_offset_and_stops_at_the_limit(admin_client, account, zen, monkeypatch):
+def test_reads_newest_first_and_drops_the_oldest_at_the_limit(
+    admin_client, account, zen, monkeypatch
+):
+    """ZEN Master pages oldest first; the console slices the window backwards so
+    that, when it runs out of requests, what's missing is the oldest."""
+    from datetime import UTC, datetime, timedelta
+
     from app.zen import events as zen_events
 
-    zen.events_page_size = 2
-    monkeypatch.setattr(zen_events, "PAGE_SIZE", 2)
-    zen.events = [
-        ev(i, "srt_target", 100, f"2026-12-05T10:{i:02d}:00.000Z", short_message=f"e{i}")
-        for i in range(5)
+    zen.events_page_size = 4
+    monkeypatch.setattr(zen_events, "PAGE_SIZE", 4)
+    monkeypatch.setattr(zen_events, "MAX_PAGES_SCAN", 20)  # tiny pages need more requests
+    now = datetime.now(UTC).replace(microsecond=0)
+    zen.events = [  # one an hour for the last 12 hours, oldest first like ZEN
+        ev(
+            i,
+            "srt_target",
+            100,
+            (now - timedelta(hours=12 - i, minutes=30)).isoformat().replace("+00:00", ".000Z"),
+            short_message=f"e{i:02d}",
+        )
+        for i in range(12)
     ]
     t = obj("target", 100)
     html = admin_client.get(f"/objects/{t.id}/events").get_data(as_text=True)
-    assert all(f"e{i}" in html for i in range(5))
-    assert [q.get("offset") for q in zen.events_params] == [None, 1, 3]
-    assert "Stopped after" not in html
+    assert all(f"e{i:02d}" in html for i in range(12)) and "Stopped after" not in html
+    assert all("offset" not in q for q in zen.events_params)
 
-    monkeypatch.setattr(zen_events, "MAX_PAGES_SCAN", 2)
+    monkeypatch.setattr(zen_events, "MAX_PAGES_SCAN", 3)
+    zen.events_params.clear()
     html = admin_client.get(f"/objects/{t.id}/events").get_data(as_text=True)
-    assert "Stopped after 4 events" in html and "e4" not in html
+    assert len(zen.events_params) == 3
+    assert "e11" in html  # the newest is always there
+    assert "e00" not in html and "older ones in this window aren" in html
 
 
 def test_empty_error_and_unsupported(admin_client, account, zen):
@@ -133,7 +157,7 @@ def test_empty_account_scan_blames_the_key(admin_client, account, zen):
     assert "No events for this target" not in html and "read\n    0 account" not in html
 
     # Some account events, none this target's: the ordinary note.
-    zen.events = [ev(1, "srt_target", 999, "2026-12-05T10:00:00.000Z", short_message="x")]
+    zen.events = [ev(1, "srt_target", 999, at(0), short_message="x")]
     html = admin_client.get(f"/objects/{t.id}/events").get_data(as_text=True)
     assert "sent no events at all" not in html and "No events for this target" in html
 

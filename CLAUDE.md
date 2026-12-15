@@ -121,5 +121,8 @@ A docs-only PR can skip the version bump and ride along in the next release's no
 - **`GET /events` returns nothing** for a non-admin key, even with a `from`/`to`
   window and an object filter (checked live, December 2026). The Events panel is
   empty with one. Expect it to need an admin key.
+- **`GET /events` pages oldest first** (1000 a page, `offset` = the last id).
+  `ZenClient.events` slices the time window backwards instead, so a request
+  limit drops the oldest events, not the newest.
 - **`activeStates` entries carry `created_at`** (when the alert started), kept
   as `since` on each alert.

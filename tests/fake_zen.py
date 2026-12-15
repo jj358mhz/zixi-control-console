@@ -254,6 +254,11 @@ class FakeZen:
                         for e in rows
                         if e.get("object_type") == key and e.get("object_id") == int(q[key])
                     ]
+            # Like ZEN Master: from and to bound event_date (inclusive), oldest first.
+            if "from" in q:
+                rows = [e for e in rows if q["from"] <= e.get("event_date", "")[:19] + ".000Z"]
+            if "to" in q:
+                rows = [e for e in rows if e.get("event_date", "")[:19] + ".000Z" <= q["to"]]
             if "offset" in q:
                 ids = [e["id"] for e in rows]
                 rows = rows[ids.index(q["offset"]) + 1 :]
