@@ -33,10 +33,11 @@ RANGES: dict[str, tuple[str, timedelta]] = {
 }
 DEFAULT_RANGE = "24h"
 
-# ZEN Master sends 1000 events a page. Pages read at most: few when it
-# filters for us, more when the console has to scan the whole account.
+# ZEN Master sends 1000 events a page. Requests made at most (see
+# ZenClient.events): few when it filters for us, more when the console has to
+# scan the whole account.
 PAGE_SIZE = 1000
-MAX_PAGES_FILTERED = 3
+MAX_PAGES_FILTERED = 5
 MAX_PAGES_SCAN = 10
 
 # Rows shown at most, newest first.

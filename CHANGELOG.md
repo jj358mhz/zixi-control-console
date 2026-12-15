@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.51] - 2026-12-15
+
+### 🐛 Fixed
+- **Events panels read the newest events first.** ZEN Master pages its
+  events log oldest first, so on a busy object the console's request limit
+  filled up with the oldest events in the window and missed the newest,
+  while saying older ones were left out. The console now walks the window
+  backwards in time slices, sized from how dense the events are, so when it
+  stops early, what's missing really is the oldest. Filtered reads may now
+  take up to 5 requests (was 3).
+
+### 📝 Docs
+- README: Next up drops GCP, Azure and Linode clusters (#54, closed: only
+  AWS is used) and adds the Overview events log (#63).
+
 ## [0.0.50] - 2026-12-15
 
 ### ✨ Changed

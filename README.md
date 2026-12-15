@@ -311,8 +311,9 @@ Release notes use the CHANGELOG section's headings (🚀 Added, 💄 Changed, �
 
 ## 🛣️ Next up
 
-- Workbook: GCP, Azure and Linode clusters
-  ([#54](https://github.com/jj358mhz/zixi-control-console/issues/54))
+- Overview: a recent events log, once the console has a key whose role can
+  read ZEN Master's events
+  ([#63](https://github.com/jj358mhz/zixi-control-console/issues/63))
 - Demux sources, one per program of an MPTS feed, if needed
   ([#56](https://github.com/jj358mhz/zixi-control-console/issues/56))
 - Live events
