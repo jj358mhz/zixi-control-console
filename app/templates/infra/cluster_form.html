@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% from "manage/_field.html" import field %}
+{% block title_suffix %} — {{ 'Edit ' ~ cluster.name if cluster else 'New manual cluster' }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="page-header__meta"><a href="{{ url_for('infra.clusters') }}">Clusters</a> · {{ account.label }}</div>
+        <h1>{% if cluster %}Edit {{ cluster.name }}{% else %}New manual cluster{% endif %}</h1>
+        <p class="muted page-header__sub">
+            {% if cluster %}Fields left blank or unchanged aren't sent. The DNS prefix can't be changed.
+            {% else %}A manual cluster holds broadcasters you run yourself. Cloud clusters (AWS, Azure, GCP,
+            Linode) are created in ZEN Master, which launches their instances.{% endif %}
+            You'll review exactly what's sent first.
+        </p>
+    </div>
+</div>
+
+{% if errors.get('_') %}<div class="callout callout--error">{{ errors['_'] }}</div>{% endif %}
+{% if errors and not errors.get('_') %}<div class="callout callout--error">Check the highlighted fields.</div>{% endif %}
+
+<form method="post" class="mform" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="step" value="review">
+
+    {% if not cluster %}
+    <div class="mform__bar">
+        <label class="mf__inline">ZEN account
+            <select name="account" class="mf__input" onchange="location.href='{{ url_for('infra.cluster_new') }}?account='+this.value">
+                {% for a in accounts %}<option value="{{ a.id }}"{% if a.id == account.id %} selected{% endif %}>{{ a.label }}</option>{% endfor %}
+            </select>
+        </label>
+    </div>
+    {% endif %}
+
+    <section class="card mform__group">
+        <h2>{{ 'Main settings' if cluster else 'Required' }}</h2>
+        <div class="mform__fields">
+        {% for f in common %}{{ field(f, values.get(f.name, ''), errors.get(f.name), lookups, spec.mode) }}{% endfor %}
+        </div>
+    </section>
+
+    <details class="card mform__group mform__more"{% if errors or cluster %} open{% endif %}>
+        <summary>{{ 'Other settings' if cluster else 'Optional settings' }} <span class="muted">({{ rest|length }})</span></summary>
+        <div class="mform__fields">
+        {% for f in rest %}{{ field(f, values.get(f.name, ''), errors.get(f.name), lookups, spec.mode) }}{% endfor %}
+        </div>
+    </details>
+
+    <div class="mform__actions">
+        <label class="checkbox-row" title="Recorded in the audit log but not sent to ZEN Master">
+            <input type="checkbox" name="dry_run" value="1"> Dry run
+        </label>
+        <a class="btn-ghost" href="{{ url_for('infra.clusters') }}">Cancel</a>
+        <button type="submit" class="button button--primary">Review</button>
+    </div>
+</form>
+{% endblock %}

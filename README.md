@@ -75,7 +75,11 @@ HTMX, SQLite, no build step.
   inputs and outputs, version, uptime), the listening ports in use per
   broadcaster and across the cluster with clashes flagged, and its feeds
   (channel → source → targets). Read from ZEN Master and kept for 60 s.
-  Admins get a masked **Raw** view of each broadcaster.
+  Each cluster's **Setup** (auth mode, DTLS, ports, tags, limits, and the
+  cloud settings for AWS and other cloud clusters) opens on demand, with
+  passwords and keys shown only as set or not set. Admins can create and
+  edit **manual clusters** (reviewed before sending, dry-run aware and
+  audited) and get a masked **Raw** view of each cluster and broadcaster.
 - 🧬 **MUX**: inspect what's inside a source's transport stream now: SPTS or
   MPTS, each program's number, name, PMT and PCR PIDs, and each PID's type,
   details, bitrate and problems (scrambled PIDs flagged). For working out
@@ -300,6 +304,8 @@ Release notes use the CHANGELOG section's headings (🚀 Added, 💄 Changed, �
 
 ## 🛣️ Next up
 
+- Broadcasters: a setup view, and create and edit in the console, as for
+  manual clusters ([#58](https://github.com/jj358mhz/zixi-control-console/issues/58))
 - Verify broadcaster create against a live ZEN Master
   ([#53](https://github.com/jj358mhz/zixi-control-console/issues/53))
 - Workbook: cloud (AWS, GCP, Azure, Linode) clusters

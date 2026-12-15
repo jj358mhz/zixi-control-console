@@ -30,10 +30,12 @@
     <div>
         <h1>Clusters</h1>
         <p class="muted page-header__sub">Broadcaster clusters, the ports in use and the feeds on each, read
-            from ZEN Master (kept for {{ cache }} s). Read-only: create and change clusters in ZEN Master.</p>
+            from ZEN Master (kept for {{ cache }} s). Manual clusters can be created and edited here;
+            cloud clusters are created and changed in ZEN Master.</p>
     </div>
     <div class="page-header__controls">
         <a class="btn-ghost" href="{{ url_for('infra.clusters', refresh=1) }}">Refresh</a>
+        {% if current_user.is_admin %}<a class="button button--primary" href="{{ url_for('infra.cluster_new') }}">New cluster</a>{% endif %}
     </div>
 </div>
 
@@ -67,7 +69,22 @@
             <span class="muted">{{ c.where }}</span>
             {% if c.input_limit or c.output_limit %}<span class="muted">· limits in {{ c.input_limit or '—' }} / out {{ c.output_limit or '—' }} Mb/s</span>{% endif %}
             {% if c.clashes %}<span class="badge badge--status badge--status--bad">{{ c.clashes }} port clash{{ 'es' if c.clashes > 1 else '' }}</span>{% endif %}
+            {% if current_user.is_admin and not c.hidden %}
+            <span class="cl-links cl-card__links">
+                {% if c.manual %}<a href="{{ url_for('infra.cluster_edit', account_id=account.id, cluster_id=c.id) }}">Edit</a>{% endif %}
+                <a href="{{ url_for('infra.cluster_raw', account_id=account.id, cluster_id=c.id) }}" title="ZEN Master's raw reply for this cluster, secrets masked">Raw</a>
+            </span>
+            {% endif %}
         </header>
+
+        {% if not c.hidden %}
+        <details class="cl-section">
+            <summary>Setup <span class="muted">(read from ZEN Master when opened)</span></summary>
+            <div hx-get="{{ url_for('infra.cluster_setup', account_id=account.id, cluster_id=c.id) }}" hx-trigger="toggle from:closest details once">
+                <p class="muted">Loading…</p>
+            </div>
+        </details>
+        {% endif %}
 
         <table class="data-table cl-bx">
             <thead><tr><th>Broadcaster</th><th>Status</th><th>Role</th><th>IP<span class="th-zixi">public · private</span></th>

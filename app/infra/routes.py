@@ -1,18 +1,22 @@
-"""Read-only infrastructure pages: clusters and broadcasters, and what's inside
-a source's transport stream (MUX inspect)."""
+"""Infrastructure pages: clusters and broadcasters (with a create and edit form
+for manual clusters), and what's inside a source's transport stream (MUX
+inspect)."""
 
 from __future__ import annotations
 
 import json
 
-from flask import Blueprint, abort, render_template, request
+from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 from app.admin.routes import admin_required
+from app.infra import service
+from app.manage.routes import _replay
 from app.models import ZenAccount, ZenObject, db
-from app.objects.service import can_access, visible_accounts
+from app.objects.service import AccessDenied, can_access, visible_accounts
+from app.zen import cluster_config as cc
 from app.zen import clusters as zc
-from app.zen import mux
+from app.zen import forms, mux
 from app.zen.catalog import SOURCE
 from app.zen.client import ZenAPIError
 from app.zen.forms import MASK, masked_data
@@ -97,8 +101,188 @@ def broadcaster_raw(account_id: int, bx_id: int):
     except ZenAPIError as e:
         replies.append((f"GET /broadcasters/{bx_id}", "", str(e)))
     return render_template(
-        "infra/broadcaster_raw.html", account=account, bx_id=bx_id, replies=replies
+        "infra/raw.html", account=account, heading=f"Broadcaster #{bx_id}", replies=replies
     )
+
+
+def _account_or_404(account_id: int) -> ZenAccount:
+    account = db.session.get(ZenAccount, account_id)
+    if account is None or not can_access(current_user, account):
+        abort(404)
+    return account
+
+
+def _cluster_row(account: ZenAccount, cluster_id: int) -> dict:
+    """GET /clusters/{id}, unwrapped. Raises ZenAPIError."""
+    row = client_for(account).get(f"/clusters/{cluster_id}")
+    if not isinstance(row, dict):
+        raise ZenAPIError(f"Cluster #{cluster_id}: ZEN Master's reply had no cluster in it.")
+    return row
+
+
+def _names(client, account_id: int, key: str) -> dict[int, str]:
+    """Ids to bare names from a lookup list ("ops (#3)" → "ops")."""
+    opts = forms.lookup_options(client, account_id, {key}, []).get(key)
+    if isinstance(opts, str):
+        return {}
+    return {v: label.rsplit(" (#", 1)[0] for v, label in opts}
+
+
+@bp.route("/clusters/<int:account_id>/<int:cluster_id>/setup")
+@login_required
+def cluster_setup(account_id: int, cluster_id: int):
+    """One cluster's settings, read from ZEN Master now (loaded into the Clusters page)."""
+    account = _account_or_404(account_id)
+    client = client_for(account)
+    try:
+        row = _cluster_row(account, cluster_id)
+    except ZenAPIError as e:
+        return render_template("infra/_cluster_setup.html", sections=None, error=str(e))
+    sections = cc.setup(
+        row,
+        tag_names=_names(client, account.id, "tags"),
+        cluster_names=_names(client, account.id, "clusters"),
+    )
+    return render_template("infra/_cluster_setup.html", sections=sections, error=None)
+
+
+@bp.route("/clusters/<int:account_id>/<int:cluster_id>/raw")
+@admin_required
+def cluster_raw(account_id: int, cluster_id: int):
+    """A cluster exactly as ZEN Master returns it, secrets masked."""
+    account = _account_or_404(account_id)
+    label = f"GET /clusters/{cluster_id}"
+    try:
+        text = json.dumps(masked_data(_cluster_row(account, cluster_id)), indent=2, sort_keys=True)
+        replies = [(label, text, None)]
+    except ZenAPIError as e:
+        replies = [(label, "", str(e))]
+    return render_template(
+        "infra/raw.html", account=account, heading=f"Cluster #{cluster_id}", replies=replies
+    )
+
+
+def _cluster_form(form, account, values, *, errors=None, cluster=None, status=200):
+    client = client_for(account)
+    lookups = forms.lookup_options(
+        client,
+        account.id,
+        {f["lookup"] for f in form.fields if f["lookup"]} - set(cc.STATIC_LOOKUPS),
+        [],
+    )
+    lookups.update(cc.STATIC_LOOKUPS)
+    if cluster is not None and isinstance(lookups.get("clusters"), list):
+        # A cluster can't be its own alternate.
+        lookups["clusters"] = [o for o in lookups["clusters"] if o[0] != cluster["id"]]
+    required = [
+        f for f in form.fields if f["required"] or f["name"] in ("dns_prefix", "auth_param")
+    ]
+    return (
+        render_template(
+            "infra/cluster_form.html",
+            spec=form,
+            account=account,
+            accounts=visible_accounts(current_user),
+            values=values,
+            errors=errors or {},
+            lookups=lookups,
+            common=required,
+            rest=[f for f in form.fields if f not in required],
+            cluster=cluster,
+        ),
+        status,
+    )
+
+
+def _all_clusters(account: ZenAccount) -> list[dict]:
+    return zc._rows(client_for(account).get("/clusters"))
+
+
+def _save(form, account, values, *, cluster=None):
+    """Review, then on confirm send: the POST half of create and edit."""
+    current = forms.current_values(form, cluster) if cluster else None
+    try:
+        plan = forms.build_body(form, values, current)
+    except forms.FormError as e:
+        return _cluster_form(form, account, values, errors=e.errors, cluster=cluster, status=422)
+    try:
+        errors = cc.check(form, plan, clusters=_all_clusters(account), current=cluster)
+    except ZenAPIError as e:
+        errors = {"_": f"Couldn't read the cluster list to check names: {e}"}
+    if errors:
+        return _cluster_form(form, account, values, errors=errors, cluster=cluster, status=422)
+
+    name = str(plan.body.get("name") or (cluster or {}).get("name") or "unnamed")
+    dry_run = request.form.get("dry_run") == "1"
+    action_url = (
+        url_for("infra.cluster_edit", account_id=account.id, cluster_id=cluster["id"])
+        if cluster
+        else url_for("infra.cluster_new")
+    )
+    if request.form.get("step") != "confirm":
+        client = client_for(account)
+        cc.label_changes(
+            plan, _names(client, account.id, "tags"), _names(client, account.id, "clusters")
+        )
+        return render_template(
+            "manage/review.html",
+            spec=form,
+            account=account,
+            plan=plan,
+            replay=_replay(request.form),
+            dry_run=dry_run,
+            action_url=action_url,
+            heading=f"Edit cluster {cluster['name']}"
+            if cluster
+            else f"Create manual cluster {name}",
+        )
+    try:
+        outcome, zen_id = service.save_cluster(
+            current_user, account, form, plan, name=name, dry_run=dry_run
+        )
+    except AccessDenied:
+        abort(403)
+    flash(outcome.message, "success" if outcome.ok else "error")
+    if outcome.ok:
+        anchor = f"#cluster-{account.id}-{zen_id}" if zen_id else f"#section-{account.id}"
+        return redirect(url_for("infra.clusters", refresh=1) + anchor)
+    return _cluster_form(
+        form, account, values, errors={"_": outcome.message}, cluster=cluster, status=502
+    )
+
+
+@bp.route("/clusters/new", methods=["GET", "POST"])
+@admin_required
+def cluster_new():
+    """Create a manual cluster: form, review, then POST /clusters/manual."""
+    accounts = visible_accounts(current_user)
+    if not accounts:
+        abort(404)
+    account_id = request.values.get("account", type=int)
+    account = next((a for a in accounts if a.id == account_id), accounts[0])
+    form = cc.spec("create")
+    if request.method == "GET":
+        return _cluster_form(form, account, cc.defaults(form))
+    return _save(form, account, forms.submitted(request.form, form))
+
+
+@bp.route("/clusters/<int:account_id>/<int:cluster_id>/edit", methods=["GET", "POST"])
+@admin_required
+def cluster_edit(account_id: int, cluster_id: int):
+    """Edit a manual cluster: only changed fields are sent (PUT /clusters/manual/{id})."""
+    account = _account_or_404(account_id)
+    try:
+        row = _cluster_row(account, cluster_id)
+    except ZenAPIError as e:
+        flash(f"Couldn't read cluster #{cluster_id}: {e}", "error")
+        return redirect(url_for("infra.clusters"))
+    if not cc.is_manual(row):
+        flash("Cloud clusters are edited in ZEN Master.", "error")
+        return redirect(url_for("infra.clusters"))
+    form = cc.spec("update", cluster_id)
+    if request.method == "GET":
+        return _cluster_form(form, account, forms.current_values(form, row), cluster=row)
+    return _save(form, account, forms.submitted(request.form, form), cluster=row)
 
 
 @bp.route("/mux")
