@@ -1,4 +1,5 @@
-"""A broadcaster's settings, shown read-only on the Clusters page.
+"""A broadcaster's settings, shown read-only on the Clusters page, and a create
+and edit form for broadcasters in manual clusters.
 
 Built from `GET /broadcasters/{id}`. Field names come from a live reply, not
 the API spec. The reply carries secrets: `api_password` in plain text, the
@@ -9,10 +10,112 @@ API password only as Set or Not set.
 
 from __future__ import annotations
 
+import ipaddress
 from typing import Any
 
-from app.zen.cluster_config import Item, Section, _secret, _when, _yes
+from app.zen.cluster_config import Item, Section, _f, _secret, _when, _yes
 from app.zen.clusters import _location, _version
+from app.zen.forms import FormSpec, Plan
+
+CREATE_PATH = "/broadcasters"
+
+# POST /broadcasters and PUT /broadcasters/{id}. Required by ZEN on create:
+# name, broadcaster_cluster_id (from the page the form is opened on),
+# api_user, api_password, remote_access_key_id. The cluster can't be changed.
+FIELDS = [
+    _f("name", "Name", required=True),
+    _f(
+        "is_backup",
+        "Backup",
+        "boolean",
+        required=True,
+        help="No: a primary, an active member of the cluster. Yes: used only when primaries can't be.",
+    ),
+    _f(
+        "streaming_ip",
+        "Public IP",
+        help="Where senders and receivers reach it.",
+    ),
+    _f("private_ip", "Private IP", help="Inside the VPC or LAN."),
+    _f(
+        "api_user",
+        "API user",
+        required=True,
+        help="The broadcaster's local admin user that ZEN Master logs in with.",
+    ),
+    _f("api_password", "API password", required=True, secret=True),
+    _f(
+        "remote_access_key_id",
+        "SSH key",
+        "integer",
+        required=True,
+        lookup="ssh_keys",
+        help="For the broadcaster's tunnel to ZEN Master (Configuration → SSH Security & Keys).",
+    ),
+    _f("is_enabled", "Enabled", "boolean"),
+    _f(
+        "maintenance",
+        "Maintenance",
+        "boolean",
+        help="Yes: no new streams are assigned to it.",
+    ),
+]
+
+
+def spec(mode: str, zen_id: int | None = None) -> FormSpec:
+    """The broadcaster form: mode "create", or "update" for broadcaster `zen_id`.
+
+    On update nothing is required: a blank field is left as it is.
+    """
+    fields = [dict(f) for f in FIELDS]
+    if mode == "create":
+        return FormSpec("broadcaster", "", CREATE_PATH, fields, mode)
+    return FormSpec("broadcaster", "", f"{CREATE_PATH}/{zen_id}", fields, mode)
+
+
+def defaults(form: FormSpec) -> dict[str, Any]:
+    out = {f["name"]: "" for f in form.fields}
+    out.update(is_backup="0", api_user="admin")
+    return out
+
+
+def check(
+    plan: Plan,
+    *,
+    broadcasters: list[dict[str, Any]],
+    current: dict[str, Any] | None = None,
+) -> dict[str, str]:
+    """Rules the form fields can't express. Returns errors by field name."""
+    body, errors = plan.body, {}
+    if "name" in body:
+        others = [b for b in broadcasters if current is None or b.get("id") != current.get("id")]
+        if str(body["name"]).lower() in {str(b.get("name") or "").lower() for b in others}:
+            errors["name"] = "another broadcaster has this name"
+    for key in ("streaming_ip", "private_ip"):
+        if body.get(key):
+            body[key] = str(body[key]).strip()
+            try:
+                ipaddress.ip_address(body[key])
+            except ValueError:
+                errors[key] = "not an IP address"
+    return errors
+
+
+def label_changes(plan: Plan, key_names: dict[int, str], cluster_name: str | None) -> None:
+    """Show the SSH key by name and the role as Primary/Backup on the review page."""
+
+    def role(v: Any) -> Any:
+        return v if v is None else ("Backup" if v else "Primary")
+
+    for c in plan.changes:
+        if c.name == "remote_access_key_id":
+            c.before = key_names.get(c.before, c.before)
+            c.after = key_names.get(c.after, c.after)
+        elif c.name == "is_backup":
+            c.label = "Role"
+            c.before, c.after = role(c.before), role(c.after)
+        elif c.name == "broadcaster_cluster_id" and cluster_name:
+            c.after = cluster_name
 
 
 def _d(value: Any) -> dict[str, Any]:
@@ -38,7 +141,8 @@ def _nics(nics: Any) -> str | None:
         if not isinstance(n, dict) or not n.get("value"):
             continue  # "Any"
         name = str(n.get("nic") or n.get("name") or "")
-        out.append(f"{name} {n['value']}".strip())
+        value = str(n["value"])
+        out.append(value if name in ("", value) else f"{name} {value}")
     return ", ".join(out) or None
 
 

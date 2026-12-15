@@ -6,6 +6,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.46] - 2026-12-14
+
+### ✨ Added
+- **Add and edit broadcasters in manual clusters** (admins; #58, part 2).
+  - **Add broadcaster** on each manual cluster, and **Edit** on each of its
+    broadcasters.
+  - The form covers name, role (primary or backup), public and private IP,
+    API user and password, SSH key (picked by name), enabled and maintenance.
+  - It checks for duplicate names and invalid IPs. The review page shows
+    exactly what's sent, with the role and SSH key by name.
+  - Edits send only the changed fields. The API password is kept unless you
+    type a new one.
+  - Dry-run aware and audited, with the password masked.
+  - Broadcasters in cloud clusters stay in ZEN Master, and a broadcaster
+    can't move to another cluster.
+
+### 🐛 Fixed
+- **Broadcaster Setup:** a NIC named by its own IP shows the IP once.
+- **Clusters page:** a broadcaster's links wrap between links, not inside
+  "ZEN ↗".
+
 ## [0.0.45] - 2026-12-14
 
 ### ✨ Added

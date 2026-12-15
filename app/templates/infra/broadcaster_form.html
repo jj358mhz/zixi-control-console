@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "manage/_field.html" import field %}
+{% block title_suffix %} — {{ 'Edit ' ~ bx.name if bx else 'New broadcaster' }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="page-header__meta"><a href="{{ url_for('infra.clusters') }}#cluster-{{ account.id }}-{{ cluster.id }}">Clusters</a> · {{ account.label }} · {{ cluster.name }}</div>
+        <h1>{% if bx %}Edit {{ bx.name }}{% else %}Add a broadcaster to {{ cluster.name }}{% endif %}</h1>
+        <p class="muted page-header__sub">
+            {% if bx %}Fields left blank or unchanged aren't sent; leave the API password blank to keep it.
+            A broadcaster can't move to another cluster.
+            {% else %}This registers a broadcaster you run yourself with ZEN Master. It shows as pending until
+            the broadcaster connects over its SSH tunnel.{% endif %}
+            You'll review exactly what's sent first.
+        </p>
+    </div>
+</div>
+
+{% if errors.get('_') %}<div class="callout callout--error">{{ errors['_'] }}</div>{% endif %}
+{% if errors and not errors.get('_') %}<div class="callout callout--error">Check the highlighted fields.</div>{% endif %}
+
+<form method="post" class="mform" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="step" value="review">
+
+    <section class="card mform__group">
+        <h2>{{ 'Main settings' if bx else 'Required' }}</h2>
+        <div class="mform__fields">
+        {% for f in common %}{{ field(f, values.get(f.name, ''), errors.get(f.name), lookups, spec.mode) }}{% endfor %}
+        </div>
+    </section>
+
+    <section class="card mform__group">
+        <h2>{{ 'Other settings' if bx else 'Optional' }}</h2>
+        <div class="mform__fields">
+        {% for f in rest %}{{ field(f, values.get(f.name, ''), errors.get(f.name), lookups, spec.mode) }}{% endfor %}
+        </div>
+    </section>
+
+    <div class="mform__actions">
+        <label class="checkbox-row" title="Recorded in the audit log but not sent to ZEN Master">
+            <input type="checkbox" name="dry_run" value="1"> Dry run
+        </label>
+        <a class="btn-ghost" href="{{ url_for('infra.clusters') }}#cluster-{{ account.id }}-{{ cluster.id }}">Cancel</a>
+        <button type="submit" class="button button--primary">Review</button>
+    </div>
+</form>
+{% endblock %}

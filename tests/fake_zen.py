@@ -174,6 +174,15 @@ class FakeZen:
             return FakeResponse(200, {"success": True, "result": result})
         if method == "GET" and path in self.lookups:
             return FakeResponse(200, {"success": True, "result": deepcopy(self.lookups[path])})
+        m = re.fullmatch(r"/broadcasters/(\d+)", path)
+        if m and method in ("GET", "PUT") and path not in self.lookups:
+            bid = int(m.group(1))
+            row = next((b for b in self.lookups["/broadcasters"] if b["id"] == bid), None)
+            if row is None:
+                return FakeResponse(404, {"success": False, "message": "Not found"})
+            if method == "PUT":
+                row.update(json)
+            return FakeResponse(200, {"success": True, "result": deepcopy(row)})
         m = re.fullmatch(r"/clusters/(?:manual/)?(\d+)", path)
         if m and method in ("GET", "PUT"):
             row = next((c for c in self.lookups["/clusters"] if c["id"] == int(m.group(1))), None)

@@ -158,9 +158,7 @@ def broadcaster_setup(account_id: int, bx_id: int):
     account = _account_or_404(account_id)
     client = client_for(account)
     try:
-        row = client.get(f"/broadcasters/{bx_id}")
-        if not isinstance(row, dict):
-            raise ZenAPIError(f"Broadcaster #{bx_id}: ZEN Master's reply had no broadcaster in it.")
+        row = _bx_row(account, bx_id)
     except ZenAPIError as e:
         return render_template(
             "infra/_cluster_setup.html", sections=None, error=str(e), what="broadcaster"
@@ -266,7 +264,7 @@ def _save(form, account, values, *, cluster=None):
             else f"Create manual cluster {name}",
         )
     try:
-        outcome, zen_id = service.save_cluster(
+        outcome, zen_id = service.save(
             current_user, account, form, plan, name=name, dry_run=dry_run
         )
     except AccessDenied:
@@ -312,6 +310,136 @@ def cluster_edit(account_id: int, cluster_id: int):
     if request.method == "GET":
         return _cluster_form(form, account, forms.current_values(form, row), cluster=row)
     return _save(form, account, forms.submitted(request.form, form), cluster=row)
+
+
+def _bx_row(account: ZenAccount, bx_id: int) -> dict:
+    """GET /broadcasters/{id}, unwrapped. Raises ZenAPIError."""
+    row = client_for(account).get(f"/broadcasters/{bx_id}")
+    if not isinstance(row, dict):
+        raise ZenAPIError(f"Broadcaster #{bx_id}: ZEN Master's reply had no broadcaster in it.")
+    return row
+
+
+def _bx_form(form, account, cluster, values, *, errors=None, bx=None, status=200):
+    lookups = forms.lookup_options(client_for(account), account.id, {"ssh_keys"}, [])
+    required = [f for f in form.fields if f["required"]]
+    return (
+        render_template(
+            "infra/broadcaster_form.html",
+            spec=form,
+            account=account,
+            cluster=cluster,
+            values=values,
+            errors=errors or {},
+            lookups=lookups,
+            common=required,
+            rest=[f for f in form.fields if f not in required],
+            bx=bx,
+        ),
+        status,
+    )
+
+
+def _bx_save(form, account, cluster, values, *, bx=None):
+    """Review, then on confirm send: the POST half of broadcaster create and edit."""
+    current = forms.current_values(form, bx) if bx else None
+    try:
+        plan = forms.build_body(form, values, current)
+    except forms.FormError as e:
+        return _bx_form(form, account, cluster, values, errors=e.errors, bx=bx, status=422)
+    try:
+        rows = zc._rows(client_for(account).get("/broadcasters"))
+        errors = bc.check(plan, broadcasters=rows, current=bx)
+    except ZenAPIError as e:
+        errors = {"_": f"Couldn't read the broadcaster list to check names: {e}"}
+    if errors:
+        return _bx_form(form, account, cluster, values, errors=errors, bx=bx, status=422)
+    if bx is None:
+        plan.body["broadcaster_cluster_id"] = cluster["id"]
+        plan.changes.insert(
+            1, forms.Change("broadcaster_cluster_id", "Cluster", None, cluster["id"])
+        )
+
+    name = str(plan.body.get("name") or (bx or {}).get("name") or "unnamed")
+    dry_run = request.form.get("dry_run") == "1"
+    action_url = (
+        url_for("infra.broadcaster_edit", account_id=account.id, bx_id=bx["id"])
+        if bx
+        else url_for("infra.broadcaster_new", account_id=account.id, cluster_id=cluster["id"])
+    )
+    if request.form.get("step") != "confirm":
+        keys = _names(client_for(account), account.id, "ssh_keys")
+        bc.label_changes(plan, keys, cluster.get("name"))
+        return render_template(
+            "manage/review.html",
+            spec=form,
+            account=account,
+            plan=plan,
+            replay=_replay(request.form),
+            dry_run=dry_run,
+            action_url=action_url,
+            heading=f"Edit broadcaster {bx['name']}"
+            if bx
+            else f"Add broadcaster {name} to {cluster['name']}",
+        )
+    try:
+        outcome, _ = service.save(current_user, account, form, plan, name=name, dry_run=dry_run)
+    except AccessDenied:
+        abort(403)
+    flash(outcome.message, "success" if outcome.ok else "error")
+    if outcome.ok:
+        return redirect(
+            url_for("infra.clusters", refresh=1) + f"#cluster-{account.id}-{cluster['id']}"
+        )
+    return _bx_form(
+        form, account, cluster, values, errors={"_": outcome.message}, bx=bx, status=502
+    )
+
+
+def _manual_cluster_or_redirect(account: ZenAccount, cluster_id: int):
+    """The cluster's row, or a redirect with the reason it can't take broadcaster changes."""
+    try:
+        row = _cluster_row(account, cluster_id)
+    except ZenAPIError as e:
+        flash(f"Couldn't read cluster #{cluster_id}: {e}", "error")
+        return None, redirect(url_for("infra.clusters"))
+    if not cc.is_manual(row):
+        flash("Broadcasters in cloud clusters are managed in ZEN Master.", "error")
+        return None, redirect(url_for("infra.clusters"))
+    return row, None
+
+
+@bp.route("/clusters/<int:account_id>/<int:cluster_id>/broadcasters/new", methods=["GET", "POST"])
+@admin_required
+def broadcaster_new(account_id: int, cluster_id: int):
+    """Add a broadcaster to a manual cluster: form, review, then POST /broadcasters."""
+    account = _account_or_404(account_id)
+    cluster, bounce = _manual_cluster_or_redirect(account, cluster_id)
+    if bounce:
+        return bounce
+    form = bc.spec("create")
+    if request.method == "GET":
+        return _bx_form(form, account, cluster, bc.defaults(form))
+    return _bx_save(form, account, cluster, forms.submitted(request.form, form))
+
+
+@bp.route("/clusters/<int:account_id>/broadcasters/<int:bx_id>/edit", methods=["GET", "POST"])
+@admin_required
+def broadcaster_edit(account_id: int, bx_id: int):
+    """Edit a broadcaster in a manual cluster: only changed fields are sent."""
+    account = _account_or_404(account_id)
+    try:
+        bx = _bx_row(account, bx_id)
+    except ZenAPIError as e:
+        flash(f"Couldn't read broadcaster #{bx_id}: {e}", "error")
+        return redirect(url_for("infra.clusters"))
+    cluster, bounce = _manual_cluster_or_redirect(account, bx.get("broadcaster_cluster_id") or 0)
+    if bounce:
+        return bounce
+    form = bc.spec("update", bx_id)
+    if request.method == "GET":
+        return _bx_form(form, account, cluster, forms.current_values(form, bx), bx=bx)
+    return _bx_save(form, account, cluster, forms.submitted(request.form, form), bx=bx)
 
 
 @bp.route("/mux")
