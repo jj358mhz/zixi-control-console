@@ -1,16 +1,17 @@
 {% import "objects/_cells.html" as cells with context %}
-{% set url = url_for('objects.events_view', object_id=obj.id) %}
+{% set url = events_url or url_for('objects.events_view', object_id=obj.id) %}
+{% set target = events_target or '#events' %}
 <div class="stats__head">
     <h2>Events</h2>
     <div class="seg" role="group" aria-label="Time range">
         {% for key, (label, _) in ranges.items() %}
         <button type="button" class="seg__btn{% if key == range_key %} seg__btn--on{% endif %}"
                 aria-pressed="{{ 'true' if key == range_key else 'false' }}"
-                hx-get="{{ url }}?range={{ key }}" hx-target="#events" title="Last {{ label }}">{{ key }}</button>
+                hx-get="{{ url }}?range={{ key }}" hx-target="{{ target }}" title="Last {{ label }}">{{ key }}</button>
         {% endfor %}
     </div>
     <button type="button" class="button button--action events__reload" hx-get="{{ url }}?range={{ range_key }}"
-            hx-target="#events" title="Reload the events">↻</button>
+            hx-target="{{ target }}" title="Reload the events">↻</button>
 </div>
 {% if error %}
 <p class="muted">Couldn't read ZEN Master's events: {{ error }}</p>

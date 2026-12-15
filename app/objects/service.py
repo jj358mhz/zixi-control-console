@@ -531,17 +531,29 @@ def object_events(obj: ZenObject, range_key: str) -> EventLog:
     keys = zen_events.event_keys(obj.kind, obj.subtype)
     if keys is None:
         raise ZenAPIError(f"ZEN Master keeps no events for {obj.subtype_label} {obj.kind}s")
+    return events_for(obj.account, keys, obj.zen_id, range_key)
+
+
+def broadcaster_events(account: ZenAccount, bx_id: int, range_key: str) -> EventLog:
+    """ZEN Master's events for one broadcaster, newest first. Raises ZenAPIError."""
+    return events_for(account, zen_events.BROADCASTER_KEYS, bx_id, range_key)
+
+
+def events_for(
+    account: ZenAccount, keys: tuple[str | None, str], zen_id: int, range_key: str
+) -> EventLog:
+    """Events for the object `zen_id`, by its (filter parameter, object_type)."""
     param, object_type = keys
     _, span = zen_events.RANGES.get(range_key, zen_events.RANGES[zen_events.DEFAULT_RANGE])
     end = datetime.now(UTC)
-    client = client_for(obj.account)
+    client = client_for(account)
     if param:
         rows, complete = client.events(
             end - span,
             end,
             max_pages=zen_events.MAX_PAGES_FILTERED,
             page_size=zen_events.PAGE_SIZE,
-            **{param: obj.zen_id},
+            **{param: zen_id},
         )
         mine = rows
     else:
@@ -554,7 +566,7 @@ def object_events(obj: ZenObject, range_key: str) -> EventLog:
         mine = [
             r
             for r in rows
-            if r.get("object_type") == object_type and str(r.get("object_id")) == str(obj.zen_id)
+            if r.get("object_type") == object_type and str(r.get("object_id")) == str(zen_id)
         ]
     for row in mine:
         row["at"] = parse_iso(row.get("event_date"))

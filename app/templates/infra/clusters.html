@@ -99,6 +99,7 @@
                     <strong>{{ b.name }}</strong>{% if b.state %}<div class="obj-name__meta">{{ b.state }}</div>{% endif %}
                     <div class="cl-links">
                         {% if b.state != hidden_state %}<a href="#bx-setup-{{ account.id }}-{{ b.id }}" class="cl-setup-toggle" aria-expanded="false" aria-controls="bx-setup-{{ account.id }}-{{ b.id }}" title="This broadcaster's settings, read from ZEN Master">Setup</a>{% endif %}
+                        {% if b.state != hidden_state %}<a href="#bx-events-{{ account.id }}-{{ b.id }}" class="cl-setup-toggle" aria-expanded="false" aria-controls="bx-events-{{ account.id }}-{{ b.id }}" title="This broadcaster's events from ZEN Master's log">Events</a>{% endif %}
                         {% if current_user.is_admin and c.manual and b.state != hidden_state %}<a href="{{ url_for('infra.broadcaster_edit', account_id=account.id, bx_id=b.id) }}">Edit</a>{% endif %}
                         {% if b.link %}<a href="{{ b.link }}" target="_blank" rel="noopener noreferrer" title="Open in ZEN Master">ZEN&nbsp;↗</a>{% endif %}
                         {% if current_user.is_admin and b.state != hidden_state %}<a href="{{ url_for('infra.broadcaster_raw', account_id=account.id, bx_id=b.id) }}" title="ZEN Master's raw reply for this broadcaster, secrets masked">Raw</a>{% endif %}
@@ -120,6 +121,14 @@
             <tr class="cl-bx-setup" id="bx-setup-{{ account.id }}-{{ b.id }}" hidden>
                 <td colspan="11">
                     <div hx-get="{{ url_for('infra.broadcaster_setup', account_id=account.id, bx_id=b.id) }}" hx-trigger="intersect once">
+                        <p class="muted">Loading…</p>
+                    </div>
+                </td>
+            </tr>
+            <tr class="cl-bx-setup" id="bx-events-{{ account.id }}-{{ b.id }}" hidden>
+                <td colspan="11">
+                    <div id="bx-events-body-{{ account.id }}-{{ b.id }}" class="cl-bx-events"
+                         hx-get="{{ url_for('infra.broadcaster_events', account_id=account.id, bx_id=b.id) }}" hx-trigger="intersect once">
                         <p class="muted">Loading…</p>
                     </div>
                 </td>

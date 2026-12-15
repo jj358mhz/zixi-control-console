@@ -247,7 +247,13 @@ class FakeZen:
             q = dict(params or {})
             self.events_params.append(q)
             rows = self.events
-            for key in ("source", "passthrough_channel", "pull_target", "push_target"):
+            for key in (
+                "source",
+                "passthrough_channel",
+                "pull_target",
+                "push_target",
+                "broadcaster",
+            ):
                 if key in q:
                     rows = [
                         e

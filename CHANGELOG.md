@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.52] - 2026-12-15
+
+### ✨ Added
+- **Broadcaster events.** Each broadcaster on the Clusters page has an
+  **Events** link next to Setup. It opens that broadcaster's events from
+  ZEN Master's log (`GET /events?broadcaster=<id>`), such as CPU and memory
+  alerts. It has the same 6h / 24h / 7d ranges and newest-first reading as
+  the source, channel and target panels. Like those, it shows nothing until
+  the account's API key can read events.
+
 ## [0.0.51] - 2026-12-15
 
 ### 🐛 Fixed
