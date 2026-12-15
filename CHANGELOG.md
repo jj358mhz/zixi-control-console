@@ -6,6 +6,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.45] - 2026-12-14
+
+### ✨ Added
+- **Broadcaster setup on the Clusters page** (#58, part 1). Each
+  broadcaster has a **Setup** link that opens its settings under its row,
+  read from ZEN Master (`GET /broadcasters/{id}`) when opened:
+  - general: cluster, role, state, enabled, maintenance, event profile
+  - network: public and private IP, the hostname ZEN assigned, location,
+    NICs, Zixi and DTLS ports, bandwidth limits
+  - access: API user, SSH key by name, SSH tunnel state and port
+  - software: version, OS, platform, transcoding, AgentZ and its last
+    report, the DTLS certificate and any problem with it
+  - cloud settings, when the broadcaster has them
+  The API password only shows as Set or Not set. The licence, host id and
+  the cluster's secrets in the reply are never shown.
+
 ## [0.0.44] - 2026-12-14
 
 ### 🐛 Fixed

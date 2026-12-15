@@ -1,5 +1,5 @@
-{% if error %}<p class="text-error">Couldn't read the cluster's settings: {{ error }}</p>
-{% elif not sections %}<p class="muted">ZEN Master returned no settings for this cluster.</p>
+{% if error %}<p class="text-error">Couldn't read the {{ what }}'s settings: {{ error }}</p>
+{% elif not sections %}<p class="muted">ZEN Master returned no settings for this {{ what }}.</p>
 {% else %}
 <div class="cl-setup">
     {% for s in sections %}
@@ -14,5 +14,5 @@
     </div>
     {% endfor %}
 </div>
-<p class="muted cl-note">Passwords and keys only show whether they're set.</p>
+<p class="muted cl-note">Passwords and keys only show whether they're set. Read from ZEN Master just now.</p>
 {% endif %}
