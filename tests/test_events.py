@@ -166,3 +166,49 @@ def test_empty_filtered_result_hints_at_the_key(admin_client, account, zen):
     c = obj("channel", 10)
     html = admin_client.get(f"/objects/{c.id}/events").get_data(as_text=True)
     assert "No events for this channel" in html and "may not be allowed to read events" in html
+
+
+def test_broadcaster_events_panel(admin_client, account, zen):
+    zen.lookups["/clusters"] = [{"id": 7, "name": "us-east"}]
+    zen.lookups["/broadcasters"] = [
+        {
+            "id": 70,
+            "name": "bx-1",
+            "broadcaster_cluster_id": 7,
+            "object_link": "https://zen.example/bx/70",
+        }
+    ]
+    zen.events = [
+        ev(
+            1,
+            "broadcaster",
+            70,
+            at(0),
+            event_type="warning",
+            short_message="CPU",
+            message="CPU usage over 80%",
+            error_code="cpu",
+        ),
+        ev(2, "broadcaster", 71, at(5), short_message="someone else's"),
+    ]
+    page = admin_client.get("/clusters?refresh=1").get_data(as_text=True)
+    url = f"/clusters/{account.id}/broadcasters/70/events"
+    assert url in page and f'id="bx-events-body-{account.id}-70"' in page
+
+    html = admin_client.get(url + "?range=7d").get_data(as_text=True)
+    assert "CPU usage over 80%" in html and "someone else" not in html
+    assert zen.events_params[-1]["broadcaster"] == 70
+    assert f'hx-target="#bx-events-body-{account.id}-70"' in html
+
+    zen.events = []
+    html = admin_client.get(url).get_data(as_text=True)
+    assert "No events for this broadcaster" in html and "https://zen.example/bx/70" in html
+
+
+def test_broadcaster_events_need_account_access(client, account, make_user, zen):
+    from tests.conftest import login
+
+    make_user()
+    login(client, "op@example.com", "operator-pass-1")
+    assert client.get(f"/clusters/{account.id}/broadcasters/70/events").status_code == 404
+    assert not zen.events_params

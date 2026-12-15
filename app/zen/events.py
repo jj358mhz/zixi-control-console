@@ -26,6 +26,9 @@ _EVENT_KEYS: dict[tuple[str, str], tuple[str | None, str]] = {
     (TARGET, "srt"): (None, "srt_target"),
 }
 
+# GET /events?broadcaster=<id>; its events carry object_type "broadcaster".
+BROADCASTER_KEYS: tuple[str | None, str] = ("broadcaster", "broadcaster")
+
 RANGES: dict[str, tuple[str, timedelta]] = {
     "6h": ("6 hours", timedelta(hours=6)),
     "24h": ("24 hours", timedelta(hours=24)),

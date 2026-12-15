@@ -173,6 +173,46 @@ def broadcaster_setup(account_id: int, bx_id: int):
     )
 
 
+@bp.route("/clusters/<int:account_id>/broadcasters/<int:bx_id>/events")
+@login_required
+def broadcaster_events(account_id: int, bx_id: int):
+    """One broadcaster's events from ZEN Master's log (opened from the Clusters page)."""
+    from types import SimpleNamespace
+
+    from app.objects.service import broadcaster_events as read_events
+    from app.zen import events as zen_events
+
+    account = _account_or_404(account_id)
+    range_key = request.args.get("range", zen_events.DEFAULT_RANGE)
+    if range_key not in zen_events.RANGES:
+        range_key = zen_events.DEFAULT_RANGE
+    try:
+        log, error = read_events(account, bx_id, range_key), None
+    except ZenAPIError as e:
+        log, error = None, str(e)
+    link = None
+    try:
+        rows = zc.broadcaster_rows(client_for(account), account.id)
+        link = next((b.get("object_link") for b in rows if b.get("id") == bx_id), None)
+    except ZenAPIError:
+        pass  # only the "open it in ZEN Master" link is lost
+    bx = SimpleNamespace(
+        kind="broadcaster", kind_label="Broadcaster", subtype_label="", object_link=link
+    )
+    return render_template(
+        "objects/_events.html",
+        obj=bx,
+        log=log,
+        error=error,
+        range_key=range_key,
+        ranges=zen_events.RANGES,
+        type_labels=zen_events.TYPE_LABELS,
+        type_status=zen_events.TYPE_STATUS,
+        events_url=url_for("infra.broadcaster_events", account_id=account.id, bx_id=bx_id),
+        events_target=f"#bx-events-body-{account.id}-{bx_id}",
+    )
+
+
 @bp.route("/clusters/<int:account_id>/<int:cluster_id>/raw")
 @admin_required
 def cluster_raw(account_id: int, cluster_id: int):
