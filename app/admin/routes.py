@@ -446,7 +446,7 @@ def workbook_plan():
         flash(f"Couldn't read {account.label} from ZEN Master: {e}", "error")
         return redirect(url_for("admin.workbook_page"))
     plan = importer.make_plan(parsed, zen, account.label)
-    counts = plan.path_counts()
+    counts = plan.row_counts()
     upload_row = _keep_upload(account, upload.filename, data) if plan.ok else None
     record(
         "zen_account",
@@ -462,7 +462,8 @@ def workbook_plan():
         account=account,
         filename=upload.filename,
         counts=plan.counts(),
-        path_counts=counts,
+        path_counts=plan.path_counts(),
+        row_counts=counts,
         upload=upload_row,
         fingerprint=applier.fingerprint(plan),
     )
@@ -523,6 +524,7 @@ def workbook_apply():
             filename=row.filename,
             counts=plan.counts(),
             path_counts=plan.path_counts(),
+            row_counts=plan.row_counts(),
             upload=row if plan.ok else None,
             fingerprint=applier.fingerprint(plan),
         )

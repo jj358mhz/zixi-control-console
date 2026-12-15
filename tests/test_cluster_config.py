@@ -227,3 +227,14 @@ def test_cloud_clusters_arent_edited_here(admin_client, account, zen):
     resp = admin_client.get(f"/clusters/{account.id}/8/edit")
     assert resp.status_code == 302
     assert not [c for c in zen.calls if c[0] == "PUT"]
+
+
+def test_key_ids_arent_masked_but_keys_are():
+    data = forms.masked_data(
+        {"remote_access_key_id": 12, "activation_key": "s3cret", "access_key": "s3cret"}
+    )
+    assert data == {
+        "remote_access_key_id": 12,
+        "activation_key": forms.MASK,
+        "access_key": forms.MASK,
+    }

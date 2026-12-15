@@ -100,6 +100,9 @@ A docs-only PR can skip the version bump and ride along in the next release's no
   (`GET /access_keys`; in ZEN Master, Configuration → SSH Security & Keys),
   not a Remote Access profile (`GET /remote_access`, which points at one of
   those keys itself).
+- **Broadcaster replies carry `api_password` in plain text** (list and single
+  reads), so they must always be masked. ZEN assigns each broadcaster a
+  hostname of its own.
 - **SRT targets:** `encryption` accepts only `aes128`, `aes192` or `aes256`.
   An unencrypted target omits the field, since `"none"` is rejected.
 - **`GET /targets` rows** have no `status`; it's only in `GET /targets/{type}/{id}`.

@@ -355,6 +355,13 @@ class Plan:
             out[p.action] += 1
         return out
 
+    def row_counts(self) -> dict[str, int]:
+        """Like path_counts, over every planned row: Clusters, Broadcasters and Paths."""
+        out = dict.fromkeys(ACTION_ORDER, 0)
+        for p in [*self.infra, *self.paths]:
+            out[p.action] += 1
+        return out
+
     @property
     def ok(self) -> bool:
         return not self.problems and all(p.action != ERROR for p in [*self.infra, *self.paths])
