@@ -1548,11 +1548,22 @@ body.dry-run .site-main::before {
 
 /* --- overview ----------------------------------------------------------------- */
 
+/* Status cards on the left, Needs attention on the right; stacked when narrow. */
+.overview-layout {
+    display: grid;
+    grid-template-columns: minmax(440px, 5fr) 7fr;
+    gap: 24px;
+    align-items: start;
+}
+
+.overview-layout > .problems > h2 {
+    margin-top: 0;
+}
+
 .overview-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+    grid-template-columns: 1fr;
     gap: 16px;
-    margin-bottom: 28px;
 }
 
 .overview-card__header {
@@ -1592,14 +1603,32 @@ body.dry-run .site-main::before {
     font-variant-numeric: tabular-nums;
 }
 
+/* One line of counts under each bar, a number for every colour in it. */
 .overview-table__counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    margin-top: 5px;
+}
+
+.overview-table__counts .count {
+    margin-left: 0;
     white-space: nowrap;
-    padding-left: 12px;
-    text-align: right;
+}
+
+.overview-table th,
+.overview-table__total {
+    vertical-align: top;
+    padding-top: 6px;
+}
+
+.overview-table td {
+    padding-bottom: 10px;
 }
 
 .overview-table td:nth-child(3) {
     width: 100%;
+    padding-top: 9px; /* the bar lines up with its label */
 }
 
 .status-bar {
@@ -1629,6 +1658,16 @@ body.dry-run .site-main::before {
 .count--warning { color: #f0d488; }
 .count--pending { color: #9cdcf8; }
 .count--disabled { color: var(--text-dim); }
+.count--good { color: #8fdca8; }
+.count--unknown { color: var(--text-dim); }
+.count--muted { color: var(--text-muted); }
+.count--muted svg { vertical-align: -1px; }
+
+.alert-line__age {
+    color: var(--text-dim);
+    font-size: 11px;
+    margin-left: 4px;
+}
 
 .row--muted {
     opacity: .6;
@@ -1640,7 +1679,10 @@ body.dry-run .site-main::before {
         display: none;
     }
 
-    .overview-grid {
+}
+
+@media (max-width: 1100px) {
+    .overview-layout {
         grid-template-columns: 1fr;
     }
 }

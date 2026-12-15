@@ -118,5 +118,8 @@ A docs-only PR can skip the version bump and ride along in the next release's no
 - **A role has exactly one tag** (`resource_tag_id`), and sees only objects
   carrying it. A workbook's new tags get negative placeholder ids at plan
   (`Plan.new_tags`); `apply._body` swaps in the real ids.
-- **`GET /events` returned nothing** for a non-admin key, so the Events panel is
+- **`GET /events` returns nothing** for a non-admin key, even with a `from`/`to`
+  window and an object filter (checked live, December 2026). The Events panel is
   empty with one. Expect it to need an admin key.
+- **`activeStates` entries carry `created_at`** (when the alert started), kept
+  as `since` on each alert.
