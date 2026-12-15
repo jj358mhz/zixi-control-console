@@ -29,6 +29,10 @@ def app(monkeypatch, tmp_path):
     from app.zen import forms as zen_forms
 
     zen_forms._LOOKUP_CACHE.clear()
+    from app.zen import clusters as zen_clusters
+
+    zen_clusters._CACHE.clear()
+    zen_clusters._BX_CACHE.clear()
 
     flask_app = create_app()
     with flask_app.app_context():

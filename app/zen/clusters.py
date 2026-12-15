@@ -376,9 +376,11 @@ def for_account(client: Any, account_id: int, objects: dict, *, refresh: bool = 
         return cached[0]
     from app.zen.forms import LOOKUP_PATHS
 
+    bx_rows = _rows(client.get(LOOKUP_PATHS["broadcasters"]))
+    _BX_CACHE[account_id] = (bx_rows, time.time())
     page = build(
         _rows(client.get(LOOKUP_PATHS["clusters"])),
-        _rows(client.get(LOOKUP_PATHS["broadcasters"])),
+        bx_rows,
         client.list_sources(),
         client.list_channels(),
         client.list_targets(),
@@ -386,3 +388,75 @@ def for_account(client: Any, account_id: int, objects: dict, *, refresh: bool = 
     )
     _CACHE[account_id] = (page, page.fetched_at)
     return page
+
+
+# ---- broadcasters for the Overview ---------------------------------------------------
+
+# account id → (rows, or the error reading them; when). A failed read is kept
+# too, so a polling Overview doesn't wait on ZEN Master every time it's down.
+_BX_CACHE: dict[int, tuple[list[dict[str, Any]] | Exception, float]] = {}
+
+
+def broadcaster_rows(client: Any, account_id: int) -> list[dict[str, Any]]:
+    """GET /broadcasters, cached for CACHE_SECONDS (shared with the Clusters page).
+
+    Raises ZenAPIError when ZEN Master can't be read.
+    """
+    from app.zen.client import ZenAPIError
+    from app.zen.forms import LOOKUP_PATHS
+
+    cached = _BX_CACHE.get(account_id)
+    if not cached or time.time() - cached[1] >= CACHE_SECONDS:
+        try:
+            cached = (_rows(client.get(LOOKUP_PATHS["broadcasters"])), time.time())
+        except ZenAPIError as e:
+            cached = (e, time.time())
+        _BX_CACHE[account_id] = cached
+    if isinstance(cached[0], Exception):
+        raise cached[0]
+    return cached[0]
+
+
+@dataclass
+class BxProblem:
+    """A broadcaster that's bad or warning, shaped like a ZenObject for the Overview list."""
+
+    account: Any
+    name: str
+    status: str
+    muted: bool
+    alerts: list[dict[str, str]]
+    cluster: str
+    url: str
+    kind: str = "broadcaster"
+    kind_label: str = "Broadcaster"
+
+    @property
+    def subtype_label(self) -> str:
+        return self.cluster
+
+
+def broadcaster_summary(
+    rows: list[dict[str, Any]], clusters: dict[int, str] | None = None
+) -> tuple[dict[str, int], list[dict[str, Any]]]:
+    """Status counts, and the rows that are bad or warning, each with status and alerts."""
+    from app.zen.catalog import STATUSES, normalize_status
+    from app.zen.sync import _alerts
+
+    counts = dict.fromkeys(STATUSES, 0)
+    trouble = []
+    for b in rows:
+        enabled = b.get("is_enabled") is None or _truthy(b.get("is_enabled"))
+        status = normalize_status(b.get("generalStatus"), enabled)
+        counts[status] += 1
+        if status in ("bad", "warning"):
+            trouble.append(
+                {
+                    "row": b,
+                    "status": status,
+                    "muted": _truthy(b.get("active_mute") or b.get("muted")),
+                    "alerts": _alerts(b),
+                    "cluster": (clusters or {}).get(b.get("broadcaster_cluster_id"), ""),
+                }
+            )
+    return counts, trouble
