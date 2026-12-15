@@ -80,8 +80,8 @@ HTMX, SQLite, no build step.
   (role, IPs, hostname, ports, SSH key and tunnel, version, DTLS
   certificate) opens on demand, with passwords and keys shown only as set
   or not set. Admins can create and
-  edit **manual clusters** (reviewed before sending, dry-run aware and
-  audited) and get a masked **Raw** view of each cluster and broadcaster.
+  edit **manual clusters** and add and edit their **broadcasters** (reviewed
+  before sending, dry-run aware and audited) and get a masked **Raw** view of each cluster and broadcaster.
 - 🧬 **MUX**: inspect what's inside a source's transport stream now: SPTS or
   MPTS, each program's number, name, PMT and PCR PIDs, and each PID's type,
   details, bitrate and problems (scrambled PIDs flagged). For working out
@@ -306,10 +306,6 @@ Release notes use the CHANGELOG section's headings (🚀 Added, 💄 Changed, �
 
 ## 🛣️ Next up
 
-- Broadcasters: a setup view, and create and edit in the console, as for
-  manual clusters ([#58](https://github.com/jj358mhz/zixi-control-console/issues/58))
-- Verify broadcaster create against a live ZEN Master
-  ([#53](https://github.com/jj358mhz/zixi-control-console/issues/53))
 - Workbook: cloud (AWS, GCP, Azure, Linode) clusters
   ([#54](https://github.com/jj358mhz/zixi-control-console/issues/54)) and
   access tags ([#55](https://github.com/jj358mhz/zixi-control-console/issues/55))
