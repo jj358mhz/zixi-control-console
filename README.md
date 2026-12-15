@@ -305,7 +305,7 @@ Release notes use the CHANGELOG section's headings (🚀 Added, 💄 Changed, �
 ## 🛣️ Next up
 
 - Broadcasters: a setup view, and create and edit in the console, as for
-  manual clusters
+  manual clusters ([#58](https://github.com/jj358mhz/zixi-control-console/issues/58))
 - Verify broadcaster create against a live ZEN Master
   ([#53](https://github.com/jj358mhz/zixi-control-console/issues/53))
 - Workbook: cloud (AWS, GCP, Azure, Linode) clusters
