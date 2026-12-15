@@ -218,7 +218,7 @@ def test_apply_creates_cluster_then_broadcaster(admin_client, account, zen):
     d = {**DEFAULTS, "cluster": "MXC-NEW", "tags": "ops", "source_broadcaster": "mxc-bx-1"}
     html = upload(admin_client, account, book([NEW_CLUSTER], [NEW_BX], [path], [d]))
     flat = " ".join(html.split())
-    assert "Clusters and broadcasters" in flat and "create 1 cluster, 1 broadcaster" in flat
+    assert "Clusters, Broadcasters" in flat and "create 1 cluster, 1 broadcaster" in flat
     assert "Waits: cluster MXC-NEW is created by this workbook" in flat
     run = apply(admin_client, html)
     assert run.status == "done" and run.counts == {"created": 2}
@@ -304,5 +304,5 @@ def test_plan_tiles_count_cluster_and_broadcaster_rows(admin_client, account, ze
     assert p.row_counts()["create"] == 2
     html = " ".join(upload(admin_client, account, book([NEW_CLUSTER], [NEW_BX])).split())
     assert '<span class="plan__num">0</span> paths' in html
-    assert '<span class="plan__num">2</span> cluster &amp; broadcaster rows' in html
+    assert '<span class="plan__num">2</span> rows on Clusters, Broadcasters' in html
     assert '<span class="plan__num">2</span> create' in html

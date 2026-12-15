@@ -33,7 +33,15 @@ def data_rows(ws) -> list[dict]:
 
 def test_template_sheets_headers_and_lists():
     wb = load(wbk.template())
-    assert wb.sheetnames == ["Guide", "Defaults", "Paths", "Clusters", "Broadcasters", "Lists"]
+    assert wb.sheetnames == [
+        "Guide",
+        "Defaults",
+        "Paths",
+        "Clusters",
+        "Broadcasters",
+        "Tags",
+        "Lists",
+    ]
     assert wb["Lists"].sheet_state == "hidden" and wb["Lists"]["B1"].value == wbk.FORMAT_VERSION
     for name, cols in wbk.SHEETS.items():
         assert headers(wb[name]) == [c.header for c in cols]

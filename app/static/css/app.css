@@ -1575,8 +1575,9 @@ body.dry-run .site-main::before {
 .overview-table th {
     text-align: left;
     font-weight: 600;
-    width: 80px;
-    padding: 6px 0;
+    width: 1%; /* as wide as its longest label ("Broadcasters"), no wider */
+    white-space: nowrap;
+    padding: 6px 12px 6px 0;
 }
 
 .overview-table th a {
@@ -3164,6 +3165,14 @@ textarea.mf__input {
 
 .plan__total--waits .plan__num {
     color: var(--st-pending);
+}
+
+.plan__notice {
+    margin: 16px 0;
+    padding: 10px 14px;
+    border-left: 3px solid var(--st-pending);
+    background: var(--surface-2);
+    font-size: 13px;
 }
 
 /* ==========================================================================

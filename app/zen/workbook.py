@@ -517,6 +517,24 @@ SHEETS: dict[str, list[Column]] = {
             "id", "ZEN broadcaster ID", "Filled by export. Don't edit.", kind="zen_id", width=12
         ),
     ],
+    "Tags": [
+        Column(
+            "name",
+            "Access tag",
+            "Tag name in ZEN. A new one is created before anything that uses it.",
+            True,
+            width=22,
+        ),
+        Column(
+            "vip",
+            "Priority",
+            "Yes: a priority tag, so its objects are quick to find in lists. Blank: No.",
+            choices="YesNo",
+            width=10,
+        ),
+        Column("notes", "Notes", "Free text.", width=30),
+        Column("id", "ZEN tag ID", "Filled by export. Don't edit.", kind="zen_id", width=12),
+    ],
 }
 
 # Path columns that, left blank, take the cluster's value from Defaults.
@@ -561,7 +579,14 @@ GUIDE = [
         None,
     ),
     (
-        "Clusters, Broadcasters — where paths run. For reference now; created by a later release.",
+        "Clusters, Broadcasters — where paths run. New manual and AWS clusters, and new "
+        "broadcasters in manual clusters, are created; paths on them plan once they exist.",
+        None,
+    ),
+    (
+        "Tags — the access tags used on the other sheets. New ones are created first. A ZEN "
+        "role has one tag, so an object carrying only new tags is seen by no role until one "
+        "uses them.",
         None,
     ),
     ("", None),
@@ -742,6 +767,12 @@ def template() -> bytes:
 
 
 EXAMPLE: dict[str, list[dict[str, Any]]] = {
+    "Tags": [
+        {"name": "customer", "vip": "Yes"},
+        {"name": "east"},
+        {"name": "plant"},
+        {"name": "venue", "notes": "New: created before the paths that use it"},
+    ],
     "Clusters": [
         {"name": "EAST-INGEST", "type": "AWS", "region": "us-east-1"},
         {"name": "PLANT-INGEST", "type": "Manual", "notes": "Backup plant"},
@@ -1149,6 +1180,11 @@ def export_rows(
             "Defaults": defaults,
             "Clusters": cluster_rows,
             "Broadcasters": bx_rows,
+            "Tags": [
+                {"name": t.get("name"), "vip": _yes_no(t.get("vip")), "id": t.get("id")}
+                for t in sorted(lookups.get("tags", []), key=lambda t: str(t.get("name")))
+                if t.get("name")
+            ],
         },
         skipped=skipped,
     )
@@ -1169,6 +1205,7 @@ def export_account(client: Any, label: str) -> tuple[bytes, Export]:
         "pid_mapping_profiles",
         "ssh_keys",
         "aws_accounts",
+        "tags",
     ):
         try:
             lookups[key] = _rows(client.get(LOOKUP_PATHS[key]))

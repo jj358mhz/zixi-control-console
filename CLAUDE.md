@@ -115,5 +115,8 @@ A docs-only PR can skip the version bump and ride along in the next release's no
   - `status.version` is a token, which is why the raw view masks it.
 - **Deleted objects** stay in list replies for a few seconds. Sync ignores
   objects deleted from the console in the last 5 minutes.
+- **A role has exactly one tag** (`resource_tag_id`), and sees only objects
+  carrying it. A workbook's new tags get negative placeholder ids at plan
+  (`Plan.new_tags`); `apply._body` swaps in the real ids.
 - **`GET /events` returned nothing** for a non-admin key, so the Events panel is
   empty with one. Expect it to need an admin key.
