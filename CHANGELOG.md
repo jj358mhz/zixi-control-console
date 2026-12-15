@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.47] - 2026-12-14
+
+### ✨ Added
+- **Broadcasters on the Overview** (#63).
+  - Each account's card has a Broadcasters row with a status bar and
+    bad / warning / pending / disabled counts, as for sources, channels and
+    targets. It links to the Clusters page.
+  - Broadcasters that are bad or warning are in **Needs attention** with
+    ZEN Master's reason (e.g. "CPU") and their cluster. Muted ones sort
+    last, as for other objects.
+  - The broadcaster list is read from ZEN Master and kept for 60 s, shared
+    with the Clusters page. A failed read is kept too, so the polling
+    Overview doesn't wait on ZEN Master each time. If the list can't be
+    read, the row says so and the rest of the Overview is unaffected.
+
 ## [0.0.46] - 2026-12-14
 
 ### ✨ Added

@@ -191,3 +191,36 @@ def test_tokens_are_masked_in_raw_json_and_action_audits(admin_client, account, 
     assert e.action.startswith("mute")
     assert "SeCrEtToKeN" not in (e.response_snippet or "")
     assert "hunter2" not in (e.response_snippet or "")
+
+
+def test_overview_counts_broadcasters_and_lists_those_in_trouble(admin_client, account, zen):
+    zen.lookups["/clusters"] = [{"id": 7, "name": "us-east"}]
+    zen.lookups["/broadcasters"] = [
+        {"id": 70, "name": "bx-ok", "broadcaster_cluster_id": 7, "generalStatus": "good"},
+        {
+            "id": 71,
+            "name": "bx-hot",
+            "broadcaster_cluster_id": 7,
+            "generalStatus": "error",
+            "activeStates": [{"type": "error", "code": "CPU", "short_message": "CPU"}],
+        },
+        {"id": 72, "name": "bx-off", "broadcaster_cluster_id": 7, "is_enabled": 0},
+    ]
+    html = " ".join(admin_client.get("/").get_data(as_text=True).split())
+    assert ">Broadcasters</a>" in html
+    assert "1 bad" in html and "1 disabled" in html
+    assert "bx-hot" in html and "Broadcaster · us-east" in html
+    assert f"/clusters#cluster-{account.id}-7" in html
+    assert '<div class="alert-line alert-line--error">CPU</div>' in html
+    assert "bx-ok" not in html and "bx-off" not in html
+
+
+def test_overview_survives_an_unreadable_broadcaster_list(admin_client, account, zen):
+    zen.fail[("GET", "/broadcasters")] = (403, "Forbidden")
+    resp = admin_client.get("/")
+    assert resp.status_code == 200
+    assert "read them from ZEN Master" in resp.get_data(as_text=True)
+    # The failure is cached: the poll doesn't ask ZEN Master again straight away.
+    calls = sum(1 for c in zen.calls if c[1] == "/broadcasters")
+    admin_client.get("/overview/poll")
+    assert sum(1 for c in zen.calls if c[1] == "/broadcasters") == calls

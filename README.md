@@ -17,9 +17,10 @@ HTMX, SQLite, no build step.
   key, which is stored **Fernet-encrypted** at rest. Each account has **Test**,
   **Sync**, **Pause / Resume** and **Delete** (deleting changes nothing in ZEN
   Master).
-- 🧭 **Overview**: per-account status bars for sources, channels and targets,
-  plus a **Needs attention** list of everything bad or warning, with its active
-  alerts. Refreshes every 30 s.
+- 🧭 **Overview**: per-account status bars for sources, channels, targets and
+  broadcasters, plus a **Needs attention** list of everything bad or warning,
+  with ZEN Master's reason for each (e.g. "Offline", "CPU"). Refreshes every
+  30 s.
 - 📥 **Sources / 🔀 Channels / 📤 Targets**: one page per kind, grouped by
   account, worst status first. Each row shows:
     - a status pill and a Muted badge, with when a timed mute ends

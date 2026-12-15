@@ -32,6 +32,32 @@
                 </td>
             </tr>
             {% endfor %}
+            {% set bc, bx_error = broadcasters[a.id] %}
+            <tr>
+                <th><a href="{{ url_for('infra.clusters') }}#section-{{ a.id }}">Broadcasters</a></th>
+                {% if bc is none %}
+                <td class="overview-table__total">—</td>
+                <td colspan="2" class="muted" title="{{ bx_error }}">Couldn't read them from ZEN Master</td>
+                {% else %}
+                {% set total = bc.values()|sum %}
+                <td class="overview-table__total">{{ total }}</td>
+                <td>
+                    <div class="status-bar" role="img"
+                         aria-label="{% for s, n in bc.items() if n %}{{ n }} {{ status_labels[s] }}{% if not loop.last %}, {% endif %}{% endfor %}">
+                        {% for s, n in bc.items() if n %}
+                        <a class="status-bar__seg status-bar__seg--{{ s }}" style="flex: {{ n }}"
+                           href="{{ url_for('infra.clusters') }}#section-{{ a.id }}"
+                           title="{{ n }} {{ status_labels[s] }}"></a>
+                        {% endfor %}
+                    </div>
+                </td>
+                <td class="overview-table__counts">
+                    {% for s in ['bad', 'warning', 'pending', 'disabled'] if bc[s] %}
+                    <a href="{{ url_for('infra.clusters') }}#section-{{ a.id }}" class="count count--{{ s }}">{{ bc[s] }} {{ status_labels[s]|lower }}</a>
+                    {% endfor %}
+                </td>
+                {% endif %}
+            </tr>
         </table>
     </section>
     {% endfor %}
@@ -47,8 +73,8 @@
         <tr{% if o.muted %} class="row--muted"{% endif %}>
             <td><span class="badge badge--status badge--status--{{ o.status }}">{{ status_labels[o.status] }}</span>
                 {% if o.muted %}<span class="badge badge--muted">Muted</span>{% endif %}</td>
-            <td><a href="{{ url_for('objects.detail', object_id=o.id) }}">{{ o.name }}</a>
-                <div class="obj-name__meta">{{ o.kind_label }} · {{ o.subtype_label }}</div></td>
+            <td><a href="{{ o.url if o.kind == 'broadcaster' else url_for('objects.detail', object_id=o.id) }}">{{ o.name }}</a>
+                <div class="obj-name__meta">{{ o.kind_label }}{% if o.subtype_label %} · {{ o.subtype_label }}{% endif %}</div></td>
             <td>{{ o.account.label }}</td>
             <td>{% for al in o.alerts[:2] %}<div class="alert-line alert-line--{{ al.type }}">{{ al.short_message or al.code }}</div>{% endfor %}</td>
         </tr>
