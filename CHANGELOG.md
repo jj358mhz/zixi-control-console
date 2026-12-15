@@ -6,6 +6,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.48] - 2026-12-15
+
+### ✨ Added
+- **Workbook: create AWS clusters** (#54). The Clusters sheet gains AWS
+  columns:
+  - AWS account (by name), VPC, subnets, security groups, key pair,
+    instance type, root disk, AMI, elastic IPs and require-elastic-IP
+  - broadcaster version, broadcaster API user and password, and the
+    activation key
+  A new AWS row is planned and applied as `POST /clusters/aws`, with every
+  missing field and an unknown AWS account caught at plan. The password and
+  activation key are never exported and are masked in the audit log.
+  Creating an AWS cluster launches nothing: ZEN Master starts EC2 instances
+  only when broadcasters are added. Existing AWS clusters are only checked,
+  as before. Exports fill the AWS columns, without secrets.
+
+### 🔒 Safety
+- **The workbook never adds broadcasters to a cloud cluster.** A
+  Broadcasters row aimed at an AWS (or other cloud) cluster, existing or
+  new, is refused at plan: ZEN Master would launch a billed cloud instance
+  for it. Add those in ZEN Master.
+
+### Changed
+- The Clusters sheet's notes for access tags, DNS prefix, auth mode, DTLS
+  and HTTP port now apply to every new cluster, not only manual ones. GCP,
+  Azure and Linode clusters are still created in ZEN Master.
+
 ## [0.0.47] - 2026-12-14
 
 ### ✨ Added

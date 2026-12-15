@@ -93,7 +93,7 @@ def test_new_cluster_rules():
                     "auth_mode": "Global password",
                 },
                 {"name": "us east", "type": "Manual", "tags": "ops", "dtls": "Clear only"},
-                {"name": "C", "type": "AWS", "region": "us-east-1"},
+                {"name": "C", "type": "Azure", "region": "eastus"},
             ]
         )
     )

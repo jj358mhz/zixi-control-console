@@ -99,7 +99,9 @@ HTMX, SQLite, no build step.
     source alone. Sources can be SRT (Listener or Caller), UDP or RTP, with
     multicast, input NIC, FEC and PID mapping columns. Cluster-wide
     defaults sit on their own sheet, with dropdowns, required columns marked
-    and a note on every column.
+    and a note on every column. The Clusters and Broadcasters sheets create
+    manual and AWS clusters, and broadcasters in manual clusters. ZEN
+    launches an AWS cluster's broadcasters, so those are added in ZEN.
   - **Download** it empty, as a filled-in example, or as an export of an
     account (never with passphrases).
   - **Plan:** upload it to see create, update (old → new), unchanged or
@@ -307,7 +309,7 @@ Release notes use the CHANGELOG section's headings (🚀 Added, 💄 Changed, �
 
 ## 🛣️ Next up
 
-- Workbook: cloud (AWS, GCP, Azure, Linode) clusters
+- Workbook: GCP, Azure and Linode clusters
   ([#54](https://github.com/jj358mhz/zixi-control-console/issues/54)) and
   access tags ([#55](https://github.com/jj358mhz/zixi-control-console/issues/55))
 - Demux sources, one per program of an MPTS feed, if needed
