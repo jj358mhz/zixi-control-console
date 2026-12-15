@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.43] - 2026-12-14
+
+### 🐛 Fixed
+- **Workbook broadcasters: the remote access key is an SSH key.** The
+  Broadcasters sheet's "Remote access key" column was looked up among ZEN
+  Master's Remote Access profiles. A broadcaster's `remote_access_key_id` is
+  an SSH tunnel key (Configuration → SSH Security & Keys, `GET
+  /access_keys`), so the name is now looked up there, in plans and in
+  exports. The column's help and the error name the right page. The API
+  key's role needs read access to those keys.
+- **Edit review pages** show "—" for a field with no current value, not
+  `null`.
+
 ## [0.0.42] - 2026-12-14
 
 ### ✨ Added

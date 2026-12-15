@@ -103,7 +103,9 @@ class FakeZen:
             "/transcoding_profiles": [],
             "/aws_accounts": [],
             "/pid_mapping": [],
-            "/remote_access": [{"id": 5, "name": "bx-tunnel"}],
+            "/access_keys": [{"id": 5, "name": "bx-tunnel"}],
+            # Remote Access profiles: not what a broadcaster's key id refers to.
+            "/remote_access": [{"id": 6, "name": "bx-profile"}],
         }
         self.next_id = 500
         # Target id → error: assignToChannel reports these as failed (HTTP 200).
