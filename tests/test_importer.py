@@ -459,7 +459,10 @@ def test_path_tags_replace_the_clusters():
 
 def test_unknown_path_tag_is_an_error_on_its_row():
     (only,) = plan(book([path(1, tags="wma, ghost")])).paths
-    assert only.action == imp.ERROR and "Access tag “ghost” isn't in ZEN" in only.errors
+    assert (
+        only.action == imp.ERROR
+        and "Access tag “ghost” isn't in ZEN or on the Tags sheet" in only.errors
+    )
     (blank,) = plan(book([path(1, tags=" , ")])).paths
     assert "Access tags has no tag names" in blank.errors
 

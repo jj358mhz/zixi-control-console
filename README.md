@@ -102,6 +102,7 @@ HTMX, SQLite, no build step.
     and a note on every column. The Clusters and Broadcasters sheets create
     manual and AWS clusters, and broadcasters in manual clusters. ZEN
     launches an AWS cluster's broadcasters, so those are added in ZEN.
+    The Tags sheet creates access tags, before anything that uses them.
   - **Download** it empty, as a filled-in example, or as an export of an
     account (never with passphrases).
   - **Plan:** upload it to see create, update (old → new), unchanged or
@@ -113,7 +114,8 @@ HTMX, SQLite, no build step.
     failure skips only what depends on it. Re-running is safe, and every
     request is audited with secrets masked. Afterwards you can download the
     workbook with the new ZEN IDs filled in. The ZEN key's role needs
-    **Write on Broadcaster Cluster and Broadcaster** to create sources.
+    **Write on Broadcaster Cluster and Broadcaster** to create sources,
+    and **Write on Tags** to create tags.
 - 🧪 **Dry-run mode**: a toggle that skips the API call but still writes an
   audit event.
 - 📜 **Two audit trails**: *Actions* records every enable, disable, mute and
@@ -310,8 +312,7 @@ Release notes use the CHANGELOG section's headings (🚀 Added, 💄 Changed, �
 ## 🛣️ Next up
 
 - Workbook: GCP, Azure and Linode clusters
-  ([#54](https://github.com/jj358mhz/zixi-control-console/issues/54)) and
-  access tags ([#55](https://github.com/jj358mhz/zixi-control-console/issues/55))
+  ([#54](https://github.com/jj358mhz/zixi-control-console/issues/54))
 - Demux sources, one per program of an MPTS feed, if needed
   ([#56](https://github.com/jj358mhz/zixi-control-console/issues/56))
 - Live events

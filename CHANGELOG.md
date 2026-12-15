@@ -6,6 +6,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.49] - 2026-12-15
+
+### ✨ Added
+- **Workbook: create access tags** (#55). A new, optional **Tags** sheet
+  lists access tags by name, with a Priority column. A tag that isn't in
+  ZEN Master plans as a create; a changed Priority plans as an update.
+  - Tags are applied first. Clusters, Defaults and Paths rows can use a new
+    tag in the same workbook: the plan holds a placeholder, and apply swaps
+    in the tag's real id once it exists.
+  - If ZEN refuses a tag, everything that uses it is skipped and the rest
+    carries on. The plan page says up front that creating tags needs
+    **Write on Tags** in the key's role.
+  - A row whose only tags are new gets a warning: a ZEN role has one tag,
+    so no role, the console's included, would see that object.
+  - Exports fill the Tags sheet. Workbooks without one still plan.
+
+### 🐛 Fixed
+- **Overview:** the Broadcasters label no longer runs into its count.
+- The workbook Guide no longer calls the Clusters sheet "for reference".
+
 ## [0.0.48] - 2026-12-15
 
 ### ✨ Added

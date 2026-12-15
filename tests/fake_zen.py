@@ -195,6 +195,18 @@ class FakeZen:
                 if "resource_tag_ids" in json:
                     row["resourceTags"] = [{"id": t} for t in json["resource_tag_ids"]]
             return FakeResponse(200, {"success": True, "result": deepcopy(row)})
+        if method == "POST" and path == "/tags":
+            self.next_id += 1
+            row = {"id": self.next_id, **json}
+            self.lookups["/tags"].append(row)
+            return FakeResponse(200, {"success": True, "result": deepcopy(row)})
+        m = re.fullmatch(r"/tags/(\d+)", path)
+        if m and method == "PUT":
+            row = next((t for t in self.lookups["/tags"] if t["id"] == int(m.group(1))), None)
+            if row is None:
+                return FakeResponse(404, {"success": False, "message": "Not found"})
+            row.update(json)
+            return FakeResponse(200, {"success": True, "result": deepcopy(row)})
         if method == "POST" and path in ("/clusters/manual", "/clusters/aws", "/broadcasters"):
             self.next_id += 1
             row = {"id": self.next_id, "generalStatus": "pending", **json}

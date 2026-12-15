@@ -1,6 +1,7 @@
 """Apply a workbook plan to ZEN Master (issue #32).
 
-Runs the plan's steps in dependency order: every source, then every channel
+Runs the plan's steps in dependency order: new tags, clusters and
+broadcasters first, then every source, then every channel
 (pointing at its source's id, new or existing), then every target (pointing
 at its channel's id). Each phase runs a few requests at a time. A step whose
 source or channel failed is skipped, and the rest carry on; running the same
@@ -37,8 +38,9 @@ _SCHEMAS = Path(__file__).with_name("form_schemas.json")
 _UPDATE_SCHEMA = {"source": "source", "channel": "channel:passthrough", "target": "target:srt"}
 
 
-# PUT /clusters/manual/{id} and PUT /broadcasters/{id} (no form schema for these).
+# PUT /tags/{id}, /clusters/manual/{id} and /broadcasters/{id} (no form schema for these).
 _INFRA_UPDATE = {
+    "tag": frozenset({"name", "vip"}),
     "cluster": frozenset(
         {"name", "resource_tag_ids", "auth_mode", "auth_param", "dtls", "http_streaming_port"}
     ),
@@ -83,6 +85,8 @@ def zen_reason(err: ZenAPIError) -> str:
 
 
 def create_path(step: Step) -> str:
+    if step.kind == "tag":
+        return "/tags"
     if step.kind == "cluster":
         return "/clusters/aws" if step.subtype == "aws" else "/clusters/manual"
     if step.kind == "broadcaster":
@@ -99,6 +103,7 @@ def create_path(step: Step) -> str:
 
 def update_path(step: Step) -> str:
     return {
+        "tag": f"/tags/{step.zen_id}",
         "cluster": f"/clusters/manual/{step.zen_id}",
         "broadcaster": f"/broadcasters/{step.zen_id}",
         "source": f"/sources/{step.zen_id}",
@@ -150,8 +155,21 @@ def _unique_steps(plan: Plan):
     return steps, needs
 
 
-def _body(step: Step, dep_id: int | None) -> dict[str, Any]:
+def _new_tags(step: Step, plan: Plan) -> list[str]:
+    """Names of the tags this workbook creates that `step` carries."""
+    ids = step.body.get("resource_tag_ids") or []
+    return [plan.new_tags[i] for i in ids if i in plan.new_tags]
+
+
+def _body(
+    step: Step, dep_id: int | None, tag_ids: dict[int, int | None] | None = None
+) -> dict[str, Any]:
+    """The request body. `tag_ids` maps each placeholder id the plan gave a new tag
+    (negative) to the tag's real id, None in a dry run."""
     body = dict(step.body)
+    if isinstance(body.get("resource_tag_ids"), list):
+        real = [(tag_ids or {}).get(i) if i < 0 else i for i in body["resource_tag_ids"]]
+        body["resource_tag_ids"] = sorted({i for i in real if i is not None})
     if step.kind == "broadcaster" and dep_id is not None:
         body["broadcaster_cluster_id"] = dep_id
     if step.kind == "channel":
@@ -218,10 +236,15 @@ def run(
             if dep is not None and dep not in good:
                 finish(Result(kind, name, row, SKIPPED, message=f"its {dep[0]} {dep[1]} failed"))
                 continue
+            failed = [t for t in _new_tags(step, plan) if ("tag", t) not in good]
+            if failed:
+                finish(Result(kind, name, row, SKIPPED, message=f"its tag {failed[0]} failed"))
+                continue
             if step.action == UNCHANGED:
                 finish(Result(kind, name, row, SAME, step.zen_id))
                 continue
-            body = _body(step, ids.get(dep) if dep else None)
+            tag_ids = {i: ids.get(("tag", n)) for i, n in plan.new_tags.items()}
+            body = _body(step, ids.get(dep) if dep else None, tag_ids)
             if dry_run:
                 outcome = WOULD_CREATE if step.action == CREATE else WOULD_UPDATE
                 finish(

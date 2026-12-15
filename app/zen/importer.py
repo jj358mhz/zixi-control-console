@@ -39,13 +39,18 @@ MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_PATHS = 5000
 # User PIDs: 0x0010–0x1FFE (lower ones are reserved, 0x1FFF is null packets).
 SCTE35_PID_MIN, SCTE35_PID_MAX = 16, 8190
-PLANNED_SHEETS = ("Defaults", "Paths", "Clusters", "Broadcasters")
-OPTIONAL_SHEETS = ("Clusters", "Broadcasters")  # a workbook without them still plans
+PLANNED_SHEETS = ("Defaults", "Paths", "Clusters", "Broadcasters", "Tags")
+OPTIONAL_SHEETS = ("Clusters", "Broadcasters", "Tags")  # a workbook without them still plans
 
 CREATE, UPDATE, UNCHANGED, ERROR = "create", "update", "unchanged", "error"
 WAITS = "waits"  # a path on a cluster or broadcaster this workbook creates: plan again after
 ACTION_ORDER = {ERROR: 0, CREATE: 1, UPDATE: 2, UNCHANGED: 3, WAITS: 4}
-KINDS = ("cluster", "broadcaster", "source", "channel", "target")
+KINDS = ("tag", "cluster", "broadcaster", "source", "channel", "target")  # apply order
+ONLY_NEW_TAGS = (
+    "Only tags this workbook creates: a ZEN role has one tag and none uses these yet, so no "
+    "role (this console's included) will see it. Add an existing role's tag too, or point a "
+    "role at one of the new tags in ZEN Master."
+)
 
 
 class WorkbookError(ValueError):
@@ -332,6 +337,7 @@ class PathPlan:
     steps: list[Step] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)  # about the row itself
     waits: str | None = None  # why it can't be planned until this workbook's clusters exist
+    sheet: str = "Paths"
 
     @property
     def action(self) -> str:
@@ -349,7 +355,9 @@ class Plan:
     paths: list[PathPlan]
     problems: list[str]  # workbook-level and Defaults rows
     not_in_sheet: list[tuple[str, str, int]]  # (kind, name, zen id)
-    infra: list[PathPlan] = field(default_factory=list)  # Clusters and Broadcasters rows
+    infra: list[PathPlan] = field(default_factory=list)  # Tags, Clusters, Broadcasters rows
+    # Placeholder ids (negative) standing in for tags this workbook creates, by name.
+    new_tags: dict[int, str] = field(default_factory=dict)
 
     def counts(self) -> dict[str, dict[str, int]]:
         out: dict[str, dict[str, int]] = {k: dict.fromkeys(ACTION_ORDER, 0) for k in KINDS}
@@ -429,6 +437,7 @@ class _Resolver:
         self.bx_names = _names_by_id(zen.broadcasters)
         self.tag_ids = _ids_by_name(zen.tags)
         self.tag_names = _names_by_id(zen.tags)
+        self.new_tags: dict[int, str] = {}  # placeholder id → name, see _plan_tags
         self.profile_ids = _ids_by_name(zen.profiles)
         self.profile_names = _names_by_id(zen.profiles)
         self.pid_ids = _ids_by_name(zen.pid_profiles)
@@ -442,7 +451,7 @@ class _Resolver:
             if name in self.tag_ids:
                 out.append(self.tag_ids[name])
             else:
-                errors.append(f"Access tag “{name}” isn't in ZEN")
+                errors.append(f"Access tag “{name}” isn't in ZEN or on the Tags sheet")
         return sorted(set(out))
 
     def broadcaster(self, value: str, cluster_id: int | None, errors: list[str]) -> int | None:
@@ -958,6 +967,53 @@ def _aws_cluster_body(v: dict[str, Any], zen: ZenState, errs: list[str]) -> dict
     return body
 
 
+def _plan_tags(parsed: Parsed, zen: ZenState, res: _Resolver, problems: list[str]):
+    """Plans for the Tags rows. A new tag gets a placeholder id (-1, -2, …) in `res`, so
+    the rows after can use it; apply swaps in the real id once the tag exists."""
+    plans: list[PathPlan] = []
+    tags = _by_name(zen.tags)
+    seen: dict[str, int] = {}
+    for row in parsed.rows.get("Tags", []):
+        v, errs = row.values, list(row.problems)
+        name = v.get("name")
+        if not name:
+            if v:
+                problems.append(f"{row.where()}: no tag name.")
+            continue
+        name = str(name)
+        plan = PathPlan(name, row.number, "—", errors=errs, sheet="Tags")
+        plans.append(plan)
+        if "," in name:
+            errs.append("one tag per row: a tag name can't hold a comma")
+        if name in seen:
+            errs.append(f"tag “{name}” repeats row {seen[name]}")
+        seen.setdefault(name, row.number)
+        if errs:
+            continue
+        step = Step("tag", name)
+        body: dict[str, Any] = {"name": name}
+        if v.get("vip") is not None:
+            body["vip"] = bool(v["vip"])
+        current = tags.get(name)
+        plan.steps = [step]
+        if current is None:
+            step.body = body
+            placeholder = -(len(res.new_tags) + 1)
+            res.new_tags[placeholder] = name
+            res.tag_ids[name] = placeholder
+            res.tag_names[placeholder] = name
+            continue
+        step.zen_id, step.action = current.get("id"), UNCHANGED
+        if "vip" in body and body["vip"] != (_bool(current.get("vip")) or False):
+            _cmp(step, "Priority", _bool(current.get("vip")) or False, body["vip"], _yes)
+            step.body, step.action = {"vip": body["vip"]}, UPDATE
+    return plans
+
+
+def _yes(b: Any) -> str:
+    return "Yes" if b else "No"
+
+
 def _plan_infra(parsed: Parsed, zen: ZenState, res: _Resolver, problems: list[str]):
     """Plans for the Clusters and Broadcasters rows, and the names this workbook creates."""
     from app.zen.workbook import (
@@ -983,7 +1039,7 @@ def _plan_infra(parsed: Parsed, zen: ZenState, res: _Resolver, problems: list[st
             if v:
                 problems.append(f"{row.where()}: no cluster name.")
             continue
-        plan = PathPlan(str(name), row.number, str(name), errors=errs)
+        plan = PathPlan(str(name), row.number, str(name), errors=errs, sheet="Clusters")
         plans.append(plan)
         kind = v.get("type")
         step = Step("cluster", str(name))
@@ -1075,7 +1131,9 @@ def _plan_infra(parsed: Parsed, zen: ZenState, res: _Resolver, problems: list[st
             if v:
                 problems.append(f"{row.where()}: no broadcaster name.")
             continue
-        plan = PathPlan(str(name), row.number, str(v.get("cluster") or "—"), errors=errs)
+        plan = PathPlan(
+            str(name), row.number, str(v.get("cluster") or "—"), errors=errs, sheet="Broadcasters"
+        )
         plans.append(plan)
         step = Step("broadcaster", str(name))
         cluster = v.get("cluster")
@@ -1167,7 +1225,9 @@ def _plan_infra(parsed: Parsed, zen: ZenState, res: _Resolver, problems: list[st
 def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
     problems = list(parsed.problems) + list(zen.lookup_errors)
     res = _Resolver(zen)
+    tag_rows = _plan_tags(parsed, zen, res, problems)
     infra, creating, new_bx = _plan_infra(parsed, zen, res, problems)
+    infra = tag_rows + infra
     defaults = _plan_defaults(parsed, res, problems, creating)
 
     sources = _by_name(zen.sources)
@@ -1375,8 +1435,18 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
         key=lambda x: (x[0], x[1].lower()),
     )
     paths.sort(key=lambda p: (ACTION_ORDER[p.action], p.row))
-    infra.sort(key=lambda p: (p.steps[0].kind if p.steps else "", p.row))
-    return Plan(account, paths, problems, not_in_sheet, infra)
+    infra.sort(key=lambda p: (_SHEET_ORDER.get(p.sheet, 9), p.row))
+    if res.new_tags:
+        for p in [*infra, *paths]:
+            for st in p.steps:
+                ids = st.body.get("resource_tag_ids")
+                if st.action != ERROR and ids and all(i in res.new_tags for i in ids):
+                    st.messages.append(ONLY_NEW_TAGS)
+                    break  # once per row
+    return Plan(account, paths, problems, not_in_sheet, infra, new_tags=dict(res.new_tags))
+
+
+_SHEET_ORDER = {"Tags": 0, "Clusters": 1, "Broadcasters": 2}
 
 
 @dataclass

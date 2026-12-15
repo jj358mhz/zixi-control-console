@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title_suffix %} — Workbook plan{% endblock %}
 {% set words = {'create': 'Create', 'update': 'Update', 'unchanged': 'Unchanged', 'error': 'Can’t do', 'waits': 'Waits'} %}
-{% set kinds = (['cluster', 'broadcaster'] if plan.infra else []) + ['source', 'channel', 'target'] %}
+{% set sheets = plan.infra|map(attribute='sheet')|list %}
+{% set kinds = (['tag'] if 'Tags' in sheets else []) + (['cluster', 'broadcaster'] if 'Clusters' in sheets or 'Broadcasters' in sheets else []) + ['source', 'channel', 'target'] %}
 {% set todo = namespace(n=0, parts=[]) %}
 {% for k in kinds %}{% set todo.n = todo.n + counts[k]['create'] + counts[k]['update'] %}{% if counts[k]['create'] %}{% set todo.parts = todo.parts + [counts[k]['create'] ~ ' ' ~ k ~ ('' if counts[k]['create'] == 1 else 's')] %}{% endif %}{% endfor %}
 
@@ -33,7 +34,7 @@
 <div class="plan__summary">
     <div class="plan__totals">
         <div class="plan__total"><span class="plan__num">{{ plan.paths|length }}</span> path{{ '' if plan.paths|length == 1 else 's' }}</div>
-        {% if plan.infra %}<div class="plan__total"><span class="plan__num">{{ plan.infra|length }}</span> cluster &amp; broadcaster row{{ '' if plan.infra|length == 1 else 's' }}</div>{% endif %}
+        {% if plan.infra %}<div class="plan__total"><span class="plan__num">{{ plan.infra|length }}</span> row{{ '' if plan.infra|length == 1 else 's' }} on {{ sheets|unique|join(', ') }}</div>{% endif %}
         {% for a in ['create', 'update', 'unchanged', 'error'] %}
         <div class="plan__total plan__total--{{ a }}"><span class="plan__num">{{ row_counts[a] }}</span> {{ words[a]|lower }}</div>
         {% endfor %}
@@ -52,7 +53,7 @@
 {% if upload and todo.n %}
 <section class="card apply-box">
     <h2>Apply</h2>
-    <p>Creates and updates in <strong>{{ account.label }}</strong>, in order: {% if plan.infra %}clusters, then broadcasters,
+    <p>Creates and updates in <strong>{{ account.label }}</strong>, in order: {% if 'Tags' in sheets %}tags, then {% endif %}{% if plan.infra %}clusters, then broadcasters,
         then {% endif %}sources, then channels, then targets, a few at a time. Nothing is deleted and no field is cleared. Just before it starts, ZEN Master is read again;
         if anything changed since this plan, it stops and shows the new plan instead.</p>
     <div class="apply-box__actions">
@@ -82,6 +83,11 @@
 <p class="muted">Apply is offered once the plan has no errors.</p>
 {% endif %}
 
+{% if counts['tag']['create'] %}
+<p class="plan__notice">Creating tags needs <strong>Write on Tags</strong> in the role of {{ account.label }}'s API key.
+    Tags are created first: if ZEN Master refuses one, everything that uses it is skipped and the rest carries on.</p>
+{% endif %}
+
 {% if plan.problems %}
 <section class="plan__problems">
     <h2>Fix these first</h2>
@@ -91,14 +97,14 @@
 
 {% if plan.infra %}
 <section class="plan__infra">
-    <h2>Clusters and broadcasters</h2>
+    <h2>{{ sheets|unique|join(', ') }}</h2>
     <table class="data-table plan__table">
         <thead><tr><th>Row</th><th>Plan</th></tr></thead>
         <tbody>
         {% for p in plan.infra %}
         <tr class="plan__row" data-action="{{ p.action }}">
             <td class="plan__path"><strong>{{ p.path }}</strong>
-                <div class="muted">{{ 'Clusters' if p.steps and p.steps[0].kind == 'cluster' else 'Broadcasters' }} row {{ p.row }}{% if p.steps and p.steps[0].kind == 'broadcaster' %} · {{ p.cluster }}{% endif %}</div>
+                <div class="muted">{{ p.sheet }} row {{ p.row }}{% if p.sheet == 'Broadcasters' %} · {{ p.cluster }}{% endif %}</div>
                 {% for e in p.errors %}<div class="plan__error">{{ e }}</div>{% endfor %}</td>
             {% if p.steps %}{{ step_cell(p.steps[0]) }}{% else %}<td class="muted">Not planned until the row's errors are fixed.</td>{% endif %}
         </tr>
