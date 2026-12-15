@@ -97,6 +97,7 @@
                 <td title="{{ b.location or '' }}{% if b.hostname %}{{ ' · ' if b.location else '' }}{{ b.hostname }}{% endif %}">
                     <strong>{{ b.name }}</strong>{% if b.state %}<div class="obj-name__meta">{{ b.state }}</div>{% endif %}
                     <div class="cl-links">
+                        {% if b.state != hidden_state %}<a href="#bx-setup-{{ account.id }}-{{ b.id }}" class="cl-setup-toggle" aria-expanded="false" aria-controls="bx-setup-{{ account.id }}-{{ b.id }}" title="This broadcaster's settings, read from ZEN Master">Setup</a>{% endif %}
                         {% if b.link %}<a href="{{ b.link }}" target="_blank" rel="noopener noreferrer" title="Open in ZEN Master">ZEN ↗</a>{% endif %}
                         {% if current_user.is_admin and b.state != hidden_state %}<a href="{{ url_for('infra.broadcaster_raw', account_id=account.id, bx_id=b.id) }}" title="ZEN Master's raw reply for this broadcaster, secrets masked">Raw</a>{% endif %}
                     </div>
@@ -113,6 +114,15 @@
                     <div class="obj-name__meta">{{ ('up ' ~ (b.up_seconds|duration)) if b.up_seconds else '—' }}</div></td>
                 <td class="num">{{ b.ports|length }}</td>
             </tr>
+            {% if b.state != hidden_state %}
+            <tr class="cl-bx-setup" id="bx-setup-{{ account.id }}-{{ b.id }}" hidden>
+                <td colspan="11">
+                    <div hx-get="{{ url_for('infra.broadcaster_setup', account_id=account.id, bx_id=b.id) }}" hx-trigger="intersect once">
+                        <p class="muted">Loading…</p>
+                    </div>
+                </td>
+            </tr>
+            {% endif %}
             {% else %}
             <tr><td colspan="11" class="muted">No broadcasters in this cluster.</td></tr>
             {% endfor %}
@@ -170,4 +180,17 @@
 {% else %}
 <p class="muted">No ZEN accounts yet.</p>
 {% endfor %}
+{% endblock %}
+
+{% block extra_head %}
+<script>
+document.addEventListener("click", (e) => {
+    const a = e.target.closest(".cl-setup-toggle");
+    if (!a) return;
+    e.preventDefault();
+    const row = document.getElementById(a.getAttribute("aria-controls"));
+    row.hidden = !row.hidden;
+    a.setAttribute("aria-expanded", String(!row.hidden));
+});
+</script>
 {% endblock %}

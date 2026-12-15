@@ -76,8 +76,10 @@ HTMX, SQLite, no build step.
   broadcaster and across the cluster with clashes flagged, and its feeds
   (channel → source → targets). Read from ZEN Master and kept for 60 s.
   Each cluster's **Setup** (auth mode, DTLS, ports, tags, limits, and the
-  cloud settings for AWS and other cloud clusters) opens on demand, with
-  passwords and keys shown only as set or not set. Admins can create and
+  cloud settings for AWS and other cloud clusters) and each broadcaster's
+  (role, IPs, hostname, ports, SSH key and tunnel, version, DTLS
+  certificate) opens on demand, with passwords and keys shown only as set
+  or not set. Admins can create and
   edit **manual clusters** (reviewed before sending, dry-run aware and
   audited) and get a masked **Raw** view of each cluster and broadcaster.
 - 🧬 **MUX**: inspect what's inside a source's transport stream now: SPTS or

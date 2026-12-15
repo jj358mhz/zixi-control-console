@@ -14,6 +14,7 @@ from app.infra import service
 from app.manage.routes import _replay
 from app.models import ZenAccount, ZenObject, db
 from app.objects.service import AccessDenied, can_access, visible_accounts
+from app.zen import broadcaster_config as bc
 from app.zen import cluster_config as cc
 from app.zen import clusters as zc
 from app.zen import forms, mux
@@ -137,13 +138,41 @@ def cluster_setup(account_id: int, cluster_id: int):
     try:
         row = _cluster_row(account, cluster_id)
     except ZenAPIError as e:
-        return render_template("infra/_cluster_setup.html", sections=None, error=str(e))
+        return render_template(
+            "infra/_cluster_setup.html", sections=None, error=str(e), what="cluster"
+        )
     sections = cc.setup(
         row,
         tag_names=_names(client, account.id, "tags"),
         cluster_names=_names(client, account.id, "clusters"),
     )
-    return render_template("infra/_cluster_setup.html", sections=sections, error=None)
+    return render_template(
+        "infra/_cluster_setup.html", sections=sections, error=None, what="cluster"
+    )
+
+
+@bp.route("/clusters/<int:account_id>/broadcasters/<int:bx_id>/setup")
+@login_required
+def broadcaster_setup(account_id: int, bx_id: int):
+    """One broadcaster's settings, read from ZEN Master now (opened from the Clusters page)."""
+    account = _account_or_404(account_id)
+    client = client_for(account)
+    try:
+        row = client.get(f"/broadcasters/{bx_id}")
+        if not isinstance(row, dict):
+            raise ZenAPIError(f"Broadcaster #{bx_id}: ZEN Master's reply had no broadcaster in it.")
+    except ZenAPIError as e:
+        return render_template(
+            "infra/_cluster_setup.html", sections=None, error=str(e), what="broadcaster"
+        )
+    sections = bc.setup(
+        row,
+        cluster_names=_names(client, account.id, "clusters"),
+        key_names=_names(client, account.id, "ssh_keys"),
+    )
+    return render_template(
+        "infra/_cluster_setup.html", sections=sections, error=None, what="broadcaster"
+    )
 
 
 @bp.route("/clusters/<int:account_id>/<int:cluster_id>/raw")
