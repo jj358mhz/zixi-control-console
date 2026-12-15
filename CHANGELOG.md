@@ -6,6 +6,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.44] - 2026-12-14
+
+### 🐛 Fixed
+Found while verifying broadcaster create against a live ZEN Master (#53):
+- **Workbook plan tiles** count Clusters and Broadcasters rows too. A
+  workbook with only those rows showed "0 create" above a plan that
+  created them. A tile now shows how many cluster and broadcaster rows
+  there are, next to the paths.
+- **Raw views** no longer mask ids that point at a key, such as a
+  broadcaster's `remote_access_key_id`. The keys themselves stay masked.
+- **Workbook page** no longer says only the Defaults and Paths sheets are
+  planned.
+
+### 📚 Docs
+- Broadcaster create is now verified live. ZEN Master returns a
+  broadcaster's `api_password` as sent, and re-planning an applied
+  workbook shows the broadcaster as unchanged.
+
 ## [0.0.43] - 2026-12-14
 
 ### 🐛 Fixed

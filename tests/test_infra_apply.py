@@ -295,3 +295,14 @@ def test_broadcaster_keys_are_ssh_keys_not_remote_access_profiles(account, zen):
     by = infra(plan(book([NEW_CLUSTER], bxs), zen_state))
     assert by["mxc-bx-1"].steps[0].body["remote_access_key_id"] == 5
     assert "SSH key “bx-profile” isn't in ZEN" in " ".join(by["profile-name"].errors)
+
+
+def test_plan_tiles_count_cluster_and_broadcaster_rows(admin_client, account, zen):
+    """A workbook with only infra rows shows its creates in the summary tiles."""
+    p = plan(book([NEW_CLUSTER], [NEW_BX]))
+    assert p.path_counts()["create"] == 0
+    assert p.row_counts()["create"] == 2
+    html = " ".join(upload(admin_client, account, book([NEW_CLUSTER], [NEW_BX])).split())
+    assert '<span class="plan__num">0</span> paths' in html
+    assert '<span class="plan__num">2</span> cluster &amp; broadcaster rows' in html
+    assert '<span class="plan__num">2</span> create' in html

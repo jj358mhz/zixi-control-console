@@ -32,9 +32,10 @@
 
 <div class="plan__summary">
     <div class="plan__totals">
-        <div class="plan__total"><span class="plan__num">{{ plan.paths|length }}</span> paths</div>
+        <div class="plan__total"><span class="plan__num">{{ plan.paths|length }}</span> path{{ '' if plan.paths|length == 1 else 's' }}</div>
+        {% if plan.infra %}<div class="plan__total"><span class="plan__num">{{ plan.infra|length }}</span> cluster &amp; broadcaster row{{ '' if plan.infra|length == 1 else 's' }}</div>{% endif %}
         {% for a in ['create', 'update', 'unchanged', 'error'] %}
-        <div class="plan__total plan__total--{{ a }}"><span class="plan__num">{{ path_counts[a] }}</span> {{ words[a]|lower }}</div>
+        <div class="plan__total plan__total--{{ a }}"><span class="plan__num">{{ row_counts[a] }}</span> {{ words[a]|lower }}</div>
         {% endfor %}
         {% if path_counts['waits'] %}<div class="plan__total plan__total--waits"><span class="plan__num">{{ path_counts['waits'] }}</span> wait</div>{% endif %}
     </div>

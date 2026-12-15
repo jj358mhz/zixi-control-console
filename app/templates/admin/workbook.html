@@ -33,7 +33,7 @@
 
 <section class="card workbook__upload">
     <h2>Plan a workbook</h2>
-    <p class="muted">Upload a filled-in workbook to see what it would create or change in an account. Planning sends nothing to ZEN Master; the plan page then offers a dry run and Apply. Only the Defaults and Paths sheets are planned for now.</p>
+    <p class="muted">Upload a filled-in workbook to see what it would create or change in an account. Planning sends nothing to ZEN Master; the plan page then offers a dry run and Apply. The Clusters, Broadcasters, Defaults and Paths sheets are all planned.</p>
     {% if accounts %}
     <form method="post" action="{{ url_for('admin.workbook_plan') }}" enctype="multipart/form-data" class="workbook__form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

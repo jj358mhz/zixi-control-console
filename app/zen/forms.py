@@ -402,7 +402,10 @@ SECRET_WORDS = (
 
 
 def _is_secret_key(key: str) -> bool:
-    return any(w in key.lower() for w in SECRET_WORDS)
+    k = key.lower()
+    if k.endswith("_key_id"):  # an id that points at a key, e.g. remote_access_key_id
+        return False
+    return any(w in k for w in SECRET_WORDS)
 
 
 # The signed token in a zixi:// play link (view_url): zixi://__s:<token>@host...
