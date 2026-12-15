@@ -63,6 +63,7 @@ def _alerts(row: dict[str, Any]) -> list[dict[str, str]]:
                 "code": str(state.get("code") or ""),
                 "short_message": str(state.get("short_message") or state.get("message") or ""),
                 "message": str(state.get("message") or ""),
+                "since": str(state.get("created_at") or ""),  # when it started
             }
         )
     # Errors before warnings.

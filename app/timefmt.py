@@ -27,6 +27,14 @@ def fmt_ago(ts: datetime | None, now: datetime | None = None) -> str:
     return f"{seconds // 86400}d ago"
 
 
+def fmt_age(value: object, now: datetime | None = None) -> str:
+    """How long ago an ISO timestamp (or datetime) was: '45s', '4m', '3h', '2d'; '' if none."""
+    ts = as_utc(value) if isinstance(value, datetime) else parse_iso(value)
+    if ts is None:
+        return ""
+    return fmt_ago(ts, now).removesuffix(" ago")
+
+
 def fmt_until(ts: datetime | None, now: datetime | None = None) -> str:
     """'in 45s', 'in 12m', 'in 3h', 'in 2d', or 'any moment' once it has passed."""
     ts = as_utc(ts)

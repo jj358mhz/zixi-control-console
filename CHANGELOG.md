@@ -6,6 +6,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.50] - 2026-12-15
+
+### ✨ Changed
+- **Overview layout** (#63): status cards on the left and Needs attention
+  on the right, like ZEN Master's dashboard, stacked on narrow screens.
+  - **A count for every colour** in each status bar, good and unknown
+    included, on a line under the bar.
+  - **Muted counts** per row, broadcasters included.
+  - **How long each alert has been active** (e.g. `CPU 2h`), from the
+    alert's start time in ZEN Master.
+  - The Account column in Needs attention shows only when more than one
+    account is visible.
+
+### 🔍 Found
+- **The events log needs a different key.** With a 24-hour or 7-day
+  window, filtered or not, the console's current key gets no events
+  from `GET /events`, while ZEN Master's own page shows over 100.
+  A Recent Events panel waits on a key whose role can read events.
+
 ## [0.0.49] - 2026-12-15
 
 ### ✨ Added

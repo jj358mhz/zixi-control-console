@@ -89,9 +89,10 @@ def create_app(config: Config | None = None) -> Flask:
             "mute_durations": MUTE_DURATIONS,
         }
 
-    from app.timefmt import fmt_ago, fmt_until
+    from app.timefmt import fmt_age, fmt_ago, fmt_until
 
     app.add_template_filter(fmt_ago, "ago")
+    app.add_template_filter(fmt_age, "age")
     app.add_template_filter(fmt_until, "until")
 
     from app.zen.status import fmt_bps, fmt_duration

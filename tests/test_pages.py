@@ -215,6 +215,51 @@ def test_overview_counts_broadcasters_and_lists_those_in_trouble(admin_client, a
     assert "bx-ok" not in html and "bx-off" not in html
 
 
+def test_overview_counts_every_status_and_muted(admin_client, account, zen):
+    zen.lookups["/broadcasters"] = [
+        {"id": 70, "name": "bx-ok", "generalStatus": "good", "active_mute": True},
+        {"id": 71, "name": "bx-2", "generalStatus": "good"},
+    ]
+    o = db.session.query(ZenObject).filter_by(kind="source").first()
+    o.muted = True
+    db.session.commit()
+    html = " ".join(admin_client.get("/").get_data(as_text=True).split())
+    assert "2 good</a>" in html  # good is counted in words too, not just as a colour
+    assert html.count("1 muted</span>") == 2  # the source and the broadcaster
+
+
+def test_overview_hides_the_account_column_for_one_account(admin_client, account):
+    html = admin_client.get("/").get_data(as_text=True)
+    assert "<th>Account</th>" not in html and "overview-layout" in html
+
+
+def test_overview_alerts_say_how_long(admin_client, account, zen):
+    from datetime import UTC, datetime, timedelta
+
+    since = (datetime.now(UTC) - timedelta(days=3, hours=1)).isoformat()
+    zen.lookups["/broadcasters"] = [
+        {
+            "id": 71,
+            "name": "bx-hot",
+            "generalStatus": "error",
+            "activeStates": [{"type": "error", "short_message": "CPU", "created_at": since}],
+        },
+    ]
+    html = " ".join(admin_client.get("/").get_data(as_text=True).split())
+    assert f'CPU <span class="alert-line__age" title="since {since}">3d</span>' in html
+
+
+def test_age_filter():
+    from datetime import UTC, datetime
+
+    from app.timefmt import fmt_age
+
+    now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+    assert fmt_age("2026-12-15T11:56:00.000Z", now) == "4m"
+    assert fmt_age("2026-12-10T22:40:52.000Z", now) == "4d"
+    assert fmt_age("", now) == fmt_age(None, now) == fmt_age("nonsense", now) == ""
+
+
 def test_overview_survives_an_unreadable_broadcaster_list(admin_client, account, zen):
     zen.fail[("GET", "/broadcasters")] = (403, "Forbidden")
     resp = admin_client.get("/")

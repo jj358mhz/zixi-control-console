@@ -1,4 +1,30 @@
+{% macro href(kind, aid, s) -%}
+{% if kind == 'broadcaster' %}{{ url_for('infra.clusters') }}{% else %}{{ url_for('objects.' ~ kind ~ 's', status=s) }}{% endif %}#section-{{ aid }}
+{%- endmacro %}
+
+{% macro counts_cell(c, n_muted, kind, aid) -%}
+<div class="overview-table__counts">
+    {% for s in count_order if c[s] %}
+    <a href="{{ href(kind, aid, s) }}" class="count count--{{ s }}">{{ c[s] }} {{ status_labels[s]|lower }}</a>
+    {% endfor %}
+    {% if n_muted %}<span class="count count--muted" title="Alerts silenced in ZEN Master">
+        <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M8 1.5a4 4 0 0 0-4 4v2.7L2.6 11h10.8L12 8.2V5.5a4 4 0 0 0-4-4ZM6.5 12.5a1.5 1.5 0 0 0 3 0M2 2l12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        {{ n_muted }} muted</span>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro bar(c, kind, aid) -%}
+<div class="status-bar" role="img"
+     aria-label="{% for s, n in c.items() if n %}{{ n }} {{ status_labels[s] }}{% if not loop.last %}, {% endif %}{% endfor %}">
+    {% for s, n in c.items() if n %}
+    <a class="status-bar__seg status-bar__seg--{{ s }}" style="flex: {{ n }}" href="{{ href(kind, aid, s) }}"
+       title="{{ n }} {{ status_labels[s] }}"></a>
+    {% endfor %}
+</div>
+{%- endmacro %}
+
 {% if accounts %}
+<div class="overview-layout">
 <div class="overview-grid">
     {% for a in accounts %}
     <section class="card overview-card">
@@ -11,25 +37,10 @@
         <table class="overview-table">
             {% for kind in ['source', 'channel', 'target'] %}
             {% set c = counts[a.id][kind] %}
-            {% set total = c.values()|sum %}
             <tr>
                 <th><a href="{{ url_for('objects.' ~ kind ~ 's') }}#section-{{ a.id }}">{{ kind_labels[kind].many }}</a></th>
-                <td class="overview-table__total">{{ total }}</td>
-                <td>
-                    <div class="status-bar" role="img"
-                         aria-label="{% for s, n in c.items() if n %}{{ n }} {{ status_labels[s] }}{% if not loop.last %}, {% endif %}{% endfor %}">
-                        {% for s, n in c.items() if n %}
-                        <a class="status-bar__seg status-bar__seg--{{ s }}" style="flex: {{ n }}"
-                           href="{{ url_for('objects.' ~ kind ~ 's', status=s) }}#section-{{ a.id }}"
-                           title="{{ n }} {{ status_labels[s] }}"></a>
-                        {% endfor %}
-                    </div>
-                </td>
-                <td class="overview-table__counts">
-                    {% for s in ['bad', 'warning', 'pending', 'disabled'] if c[s] %}
-                    <a href="{{ url_for('objects.' ~ kind ~ 's', status=s) }}#section-{{ a.id }}" class="count count--{{ s }}">{{ c[s] }} {{ status_labels[s]|lower }}</a>
-                    {% endfor %}
-                </td>
+                <td class="overview-table__total">{{ c.values()|sum }}</td>
+                <td>{{ bar(c, kind, a.id) }}{{ counts_cell(c, muted[a.id][kind], kind, a.id) }}</td>
             </tr>
             {% endfor %}
             {% set bc, bx_error = broadcasters[a.id] %}
@@ -37,25 +48,10 @@
                 <th><a href="{{ url_for('infra.clusters') }}#section-{{ a.id }}">Broadcasters</a></th>
                 {% if bc is none %}
                 <td class="overview-table__total">—</td>
-                <td colspan="2" class="muted" title="{{ bx_error }}">Couldn't read them from ZEN Master</td>
+                <td class="muted" title="{{ bx_error }}">Couldn't read them from ZEN Master</td>
                 {% else %}
-                {% set total = bc.values()|sum %}
-                <td class="overview-table__total">{{ total }}</td>
-                <td>
-                    <div class="status-bar" role="img"
-                         aria-label="{% for s, n in bc.items() if n %}{{ n }} {{ status_labels[s] }}{% if not loop.last %}, {% endif %}{% endfor %}">
-                        {% for s, n in bc.items() if n %}
-                        <a class="status-bar__seg status-bar__seg--{{ s }}" style="flex: {{ n }}"
-                           href="{{ url_for('infra.clusters') }}#section-{{ a.id }}"
-                           title="{{ n }} {{ status_labels[s] }}"></a>
-                        {% endfor %}
-                    </div>
-                </td>
-                <td class="overview-table__counts">
-                    {% for s in ['bad', 'warning', 'pending', 'disabled'] if bc[s] %}
-                    <a href="{{ url_for('infra.clusters') }}#section-{{ a.id }}" class="count count--{{ s }}">{{ bc[s] }} {{ status_labels[s]|lower }}</a>
-                    {% endfor %}
-                </td>
+                <td class="overview-table__total">{{ bc.values()|sum }}</td>
+                <td>{{ bar(bc, 'broadcaster', a.id) }}{{ counts_cell(bc, muted[a.id]['broadcaster'], 'broadcaster', a.id) }}</td>
                 {% endif %}
             </tr>
         </table>
@@ -66,8 +62,9 @@
 <section class="problems">
     <h2>Needs attention <span class="muted">({{ problems|length }})</span></h2>
     {% if problems %}
+    {% set many = accounts|length > 1 %}
     <table class="data-table">
-        <thead><tr><th>Status</th><th>Object</th><th>Account</th><th>Alerts</th></tr></thead>
+        <thead><tr><th>Status</th><th>Object</th>{% if many %}<th>Account</th>{% endif %}<th>Alerts</th></tr></thead>
         <tbody>
         {% for o in problems[:100] %}
         <tr{% if o.muted %} class="row--muted"{% endif %}>
@@ -75,8 +72,8 @@
                 {% if o.muted %}<span class="badge badge--muted">Muted</span>{% endif %}</td>
             <td><a href="{{ o.url if o.kind == 'broadcaster' else url_for('objects.detail', object_id=o.id) }}">{{ o.name }}</a>
                 <div class="obj-name__meta">{{ o.kind_label }}{% if o.subtype_label %} · {{ o.subtype_label }}{% endif %}</div></td>
-            <td>{{ o.account.label }}</td>
-            <td>{% for al in o.alerts[:2] %}<div class="alert-line alert-line--{{ al.type }}">{{ al.short_message or al.code }}</div>{% endfor %}</td>
+            {% if many %}<td>{{ o.account.label }}</td>{% endif %}
+            <td class="problems__alerts">{% for al in o.alerts[:2] %}<div class="alert-line alert-line--{{ al.type }}">{{ al.short_message or al.code }}{% if al.since|age %} <span class="alert-line__age" title="since {{ al.since }}">{{ al.since|age }}</span>{% endif %}</div>{% endfor %}</td>
         </tr>
         {% endfor %}
         </tbody>
@@ -86,6 +83,7 @@
     <div class="card"><p class="muted">Nothing is bad or warning. 🎉</p></div>
     {% endif %}
 </section>
+</div>
 {% else %}
 <div class="card">
     <p class="muted">
