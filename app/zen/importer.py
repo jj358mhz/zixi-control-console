@@ -248,6 +248,8 @@ class ZenState:
     pid_profiles: list[dict[str, Any]] = field(default_factory=list)
     remote_access: list[dict[str, Any]] = field(default_factory=list)
     remote_access_error: str | None = None  # only a problem when a new broadcaster needs a key
+    aws_accounts: list[dict[str, Any]] = field(default_factory=list)
+    aws_accounts_error: str | None = None  # only a problem when a new AWS cluster needs one
 
 
 def _rows(reply: Any) -> list[dict[str, Any]]:
@@ -273,7 +275,14 @@ def read_zen(client: Any) -> ZenState:
         remote = _rows(client.get(LOOKUP_PATHS["ssh_keys"]))
     except Exception as e:  # noqa: BLE001 - only matters for new broadcasters
         remote_error = f"Couldn't read ZEN's SSH keys (Configuration → SSH Security & Keys): {e}"
+    aws, aws_error = [], None
+    try:
+        aws = _rows(client.get(LOOKUP_PATHS["aws_accounts"]))
+    except Exception as e:  # noqa: BLE001 - only matters for new AWS clusters
+        aws_error = f"Couldn't read ZEN's AWS accounts: {e}"
     return ZenState(
+        aws_accounts=aws,
+        aws_accounts_error=aws_error,
         remote_access=remote,
         remote_access_error=remote_error,
         sources=client.list_sources(),
@@ -308,6 +317,7 @@ class Step:
     messages: list[str] = field(default_factory=list)  # errors when action is ERROR, else notes
     body: dict[str, Any] = field(default_factory=dict)  # for apply; may hold secrets
     shared_with: int | None = None  # an earlier row that plans the same object
+    subtype: str = ""  # a new cluster's: "manual" or "aws" (its create path)
 
     def fail(self, message: str) -> None:
         self.action = ERROR
@@ -906,6 +916,48 @@ def dns_slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:63]
 
 
+# Clusters sheet columns for a new AWS cluster → POST /clusters/aws fields.
+_AWS_REQUIRED = (
+    ("region", "region", "AWS region"),
+    ("vpc", "vpc", "AWS VPC"),
+    ("subnet", "subnet", "AWS subnets"),
+    ("security_group", "security_group", "AWS security groups"),
+    ("key_pair", "key_pair", "AWS key pair"),
+    ("instance_type", "instance_type", "AWS instance type"),
+    ("root_disk", "root_device_size", "AWS root disk (GB)"),
+    ("bx_version", "broadcaster_version", "Broadcaster version"),
+    ("bx_api_user", "api_user", "Broadcaster API user"),
+    ("bx_api_password", "api_password", "Broadcaster API password"),
+    ("activation_key", "activation_key", "Activation key"),
+)
+_AWS_OPTIONAL = (("ami_id", "ami_id"), ("eips", "eips"))
+
+
+def _aws_cluster_body(v: dict[str, Any], zen: ZenState, errs: list[str]) -> dict[str, Any]:
+    """The AWS part of a new AWS cluster's body, from its Clusters row."""
+    body: dict[str, Any] = {}
+    account = v.get("aws_account")
+    if not account:
+        errs.append("AWS account is required for a new AWS cluster")
+    else:
+        account_id = _ids_by_name(zen.aws_accounts).get(account)
+        if account_id is None:
+            errs.append(zen.aws_accounts_error or f"AWS account “{account}” isn't in ZEN")
+        body["aws_account_id"] = account_id
+    for col, key, label in _AWS_REQUIRED:
+        value = v.get(col)
+        if value is None or value == "":
+            errs.append(f"{label} is required for a new AWS cluster")
+            continue
+        body[key] = value.strip() if isinstance(value, str) else value
+    for col, key in _AWS_OPTIONAL:
+        if v.get(col):
+            body[key] = str(v[col]).strip()
+    if v.get("require_eip") is not None:
+        body["require_eip"] = v["require_eip"] == "Yes"
+    return body
+
+
 def _plan_infra(parsed: Parsed, zen: ZenState, res: _Resolver, problems: list[str]):
     """Plans for the Clusters and Broadcasters rows, and the names this workbook creates."""
     from app.zen.workbook import (
@@ -984,12 +1036,18 @@ def _plan_infra(parsed: Parsed, zen: ZenState, res: _Resolver, problems: list[st
                 step.body = {}
             plan.steps = [step]
             continue
-        if not manual:
+        aws = kind == "AWS"
+        if not manual and not aws:
             errs.append(
                 f"{kind or 'this'} clusters are created in ZEN Master (cloud settings); "
                 "create it there, then plan again"
             )
             continue
+        if aws:
+            body.update(_aws_cluster_body(v, zen, errs))
+            step.subtype = "aws"
+        else:
+            step.subtype = "manual"
         if not body.get("resource_tag_ids"):
             errs.append("Access tags: a new cluster needs at least one tag")
         if body.get("dtls") is None:
@@ -1023,7 +1081,20 @@ def _plan_infra(parsed: Parsed, zen: ZenState, res: _Resolver, problems: list[st
         cluster = v.get("cluster")
         cluster_id = res.cluster_ids.get(cluster)
         if cluster_id is None and cluster not in new_clusters:
-            errs.append(f"cluster “{cluster}” isn't in ZEN or on the Clusters sheet as Manual")
+            errs.append(f"cluster “{cluster}” isn't in ZEN or on the Clusters sheet")
+            continue
+        # ZEN launches a cloud cluster's broadcasters itself (EC2 instances and
+        # the like, billed to the cloud account): never from a workbook row.
+        cloud = (
+            cluster_type(clusters[cluster]) != "Manual"
+            if cluster in clusters
+            else new_clusters[cluster].subtype != "manual"
+        )
+        if cloud:
+            errs.append(
+                f"cluster “{cluster}” is a cloud cluster: ZEN Master launches its broadcasters "
+                "(add them there, not from the workbook)"
+            )
             continue
         role = v.get("role") or "Primary"
         if role not in BROADCASTER_ROLES:

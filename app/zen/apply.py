@@ -84,7 +84,7 @@ def zen_reason(err: ZenAPIError) -> str:
 
 def create_path(step: Step) -> str:
     if step.kind == "cluster":
-        return "/clusters/manual"
+        return "/clusters/aws" if step.subtype == "aws" else "/clusters/manual"
     if step.kind == "broadcaster":
         return "/broadcasters"
     if step.kind == "channel":

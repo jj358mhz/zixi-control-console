@@ -356,47 +356,127 @@ SHEETS: dict[str, list[Column]] = {
             width=10,
         ),
         Column(
-            "region", "AWS region", "Cloud clusters only: the region, e.g. us-east-1.", width=14
+            "region",
+            "AWS region",
+            "AWS: the region, e.g. us-east-1. Required for a new AWS cluster.",
+            width=14,
         ),
         Column(
             "tags",
             "Access tags",
-            "Manual clusters the console creates: tag names, comma-separated (at least one).",
+            "New clusters (Manual or AWS): tag names, comma-separated (at least one).",
             width=20,
         ),
         Column(
             "dns_prefix",
             "DNS prefix",
-            "Manual: unique name ZEN uses for the cluster's address. Blank: from the cluster "
-            "name, e.g. mxc-ingest-001.",
+            "New clusters: unique name ZEN uses for the cluster's address. Blank: from the "
+            "cluster name, e.g. mxc-ingest-001.",
             width=18,
         ),
         Column(
             "auth_mode",
             "Auth mode",
-            "Manual: how broadcasters authorise connections. Blank: ZEN Master.",
+            "New clusters: how broadcasters authorise connections. Blank: ZEN Master.",
             choices="AuthModes",
             width=16,
         ),
         Column(
             "auth_password",
             "Global password",
-            "Manual, Auth mode Global password only. Never exported.",
+            "Auth mode Global password only. Never exported.",
             kind="secret",
         ),
         Column(
             "dtls",
             "DTLS",
-            "Manual: required. Clear only, Dual mode or DTLS only (broadcasters 12.2+).",
+            "New clusters: required. Clear only, Dual mode or DTLS only (broadcasters 12.2+).",
             choices="DtlsModes",
             width=12,
         ),
         Column(
             "http_port",
             "HTTP streaming port",
-            f"Manual: must match the broadcasters. Blank: {DEFAULT_HTTP_PORT}.",
+            f"New clusters: must match the broadcasters. Blank: {DEFAULT_HTTP_PORT}.",
             kind="int",
             width=12,
+        ),
+        # AWS clusters the console creates (POST /clusters/aws). Creating one
+        # launches nothing: ZEN starts EC2 instances when broadcasters are
+        # added to it, which is done in ZEN Master.
+        Column(
+            "aws_account",
+            "AWS account",
+            "New AWS clusters: the AWS account's name in ZEN Master (Settings → AWS Accounts).",
+            width=18,
+        ),
+        Column("vpc", "AWS VPC", "New AWS clusters: the VPC id, e.g. vpc-0abc….", width=16),
+        Column(
+            "subnet",
+            "AWS subnets",
+            "New AWS clusters: one or more subnet ids, comma-separated.",
+            width=18,
+        ),
+        Column(
+            "security_group",
+            "AWS security groups",
+            "New AWS clusters: one or more security group ids, comma-separated.",
+            width=18,
+        ),
+        Column("key_pair", "AWS key pair", "New AWS clusters: the EC2 key pair name.", width=14),
+        Column(
+            "instance_type",
+            "AWS instance type",
+            "New AWS clusters: e.g. c5.xlarge.",
+            width=14,
+        ),
+        Column(
+            "root_disk",
+            "AWS root disk (GB)",
+            "New AWS clusters: root disk size in GB.",
+            kind="int",
+            width=12,
+        ),
+        Column(
+            "ami_id", "AWS AMI", "New AWS clusters, optional: an AMI id. Blank: ZEN's.", width=16
+        ),
+        Column(
+            "eips",
+            "AWS elastic IPs",
+            "New AWS clusters, optional: elastic IP allocation ids, comma-separated.",
+            width=18,
+        ),
+        Column(
+            "require_eip",
+            "Require elastic IP",
+            "New AWS clusters, optional: Yes launches a machine only when an elastic IP is free.",
+            choices="YesNo",
+            width=10,
+        ),
+        Column(
+            "bx_version",
+            "Broadcaster version",
+            "New AWS clusters: Zixi Broadcaster version to install, e.g. 18.13 (ZEN picks the "
+            "latest match).",
+            width=14,
+        ),
+        Column(
+            "bx_api_user",
+            "Broadcaster API user",
+            "New AWS clusters: the local admin user ZEN creates and logs in with.",
+            width=14,
+        ),
+        Column(
+            "bx_api_password",
+            "Broadcaster API password",
+            "New AWS clusters: that user's password. Never exported.",
+            kind="secret",
+        ),
+        Column(
+            "activation_key",
+            "Activation key",
+            "New AWS clusters: the Zixi Broadcaster licence activation key. Never exported.",
+            kind="secret",
         ),
         Column("notes", "Notes", "Free text.", width=30),
         Column("id", "ZEN cluster ID", "Filled by export. Don't edit.", kind="zen_id", width=12),
@@ -1017,19 +1097,34 @@ def export_rows(
         return next((k for k, v in choices.items() if v == value), None)
 
     remote_names = _names(lookups.get("ssh_keys", []))
+    aws_names = _names(lookups.get("aws_accounts", []))
     cluster_rows = []
     for c in sorted(clusters, key=lambda c: str(c.get("name"))):
-        manual = cluster_type(c) == "Manual"
+        kind = cluster_type(c)
+        known = kind in ("Manual", "AWS")
+        aws = kind == "AWS"
         cluster_rows.append(
             {
                 "name": c.get("name"),
-                "type": cluster_type(c),
+                "type": kind,
                 "region": c.get("region") or None,
                 "tags": _tag_names(c),
                 "dns_prefix": c.get("dns_prefix") or None,
-                "auth_mode": label(AUTH_MODES, c.get("auth_mode")) if manual else None,
-                "dtls": label(DTLS_MODES, c.get("dtls")) if manual else None,
-                "http_port": c.get("http_streaming_port") if manual else None,
+                "auth_mode": label(AUTH_MODES, c.get("auth_mode")) if known else None,
+                "dtls": label(DTLS_MODES, c.get("dtls")) if known else None,
+                "http_port": c.get("http_streaming_port") if known else None,
+                "aws_account": aws_names.get(c.get("aws_account_id")) if aws else None,
+                "vpc": c.get("vpc") or None if aws else None,
+                "subnet": c.get("subnet") or None if aws else None,
+                "security_group": c.get("security_group") or None if aws else None,
+                "key_pair": c.get("key_pair") or None if aws else None,
+                "instance_type": c.get("instance_type") or None if aws else None,
+                "root_disk": c.get("root_device_size") or None if aws else None,
+                "ami_id": c.get("ami_id") or None if aws else None,
+                "eips": c.get("eips") or None if aws else None,
+                "require_eip": _yes_no(c.get("require_eip")) if aws else None,
+                "bx_version": c.get("broadcaster_version") or None if aws else None,
+                "bx_api_user": c.get("api_user") or None if aws else None,
                 "id": c.get("id"),
             }
         )
@@ -1073,6 +1168,7 @@ def export_account(client: Any, label: str) -> tuple[bytes, Export]:
         "event_profiles",
         "pid_mapping_profiles",
         "ssh_keys",
+        "aws_accounts",
     ):
         try:
             lookups[key] = _rows(client.get(LOOKUP_PATHS[key]))
