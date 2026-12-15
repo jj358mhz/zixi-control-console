@@ -116,6 +116,10 @@ class FakeZen:
         self.events: list[dict] = []
         self.events_params: list[dict] = []
         self.events_page_size = 1000
+        self.events_newest_first = False
+        # Extra keys ZEN accepts, read-only (like an events key), and every key sent.
+        self.events_only_keys: set[str] = set()
+        self.keys_used: list[tuple[str, str | None]] = []
 
     # -- helpers --
     def _find(self, kind: str, subtype: str, zen_id: int) -> dict | None:
@@ -132,7 +136,12 @@ class FakeZen:
     def handle(self, method: str, url: str, params=None, json=None, headers=None) -> FakeResponse:
         path = urlparse(url).path.removeprefix(urlparse(API_BASE).path)
         self.calls.append((method, path, json))
-        if (headers or {}).get("x-api-key") != API_KEY:
+        key = (headers or {}).get("x-api-key")
+        self.keys_used.append((path, key))
+        if key in self.events_only_keys:
+            if path != "/events" and method != "GET":
+                return FakeResponse(403, {"success": False, "message": "Read only key"})
+        elif key != API_KEY:
             return FakeResponse(403, {"success": False, "message": "Invalid API key"})
         if (method, path) in self.fail:
             code, msg = self.fail[(method, path)]
@@ -265,6 +274,8 @@ class FakeZen:
                 rows = [e for e in rows if q["from"] <= e.get("event_date", "")[:19] + ".000Z"]
             if "to" in q:
                 rows = [e for e in rows if e.get("event_date", "")[:19] + ".000Z" <= q["to"]]
+            if self.events_newest_first:  # like the live ZEN Master
+                rows = sorted(rows, key=lambda e: e.get("event_date", ""), reverse=True)
             if "offset" in q:
                 ids = [e["id"] for e in rows]
                 rows = rows[ids.index(q["offset"]) + 1 :]

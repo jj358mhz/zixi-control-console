@@ -21,7 +21,7 @@
 <div class="events__blocked" role="note">
     <strong>ZEN Master sent no events at all</strong> for this account in the last {{ ranges[range_key][0] }}.
     It can't filter events for {{ obj.subtype_label }} {{ obj.kind }}s, so the console asks for every event, and ZEN Master
-    shows those to admin API keys only. This account's key probably isn't one.{{ zen_link }}
+    shows those to admin API keys only.{% if events_key %} This account's events key didn't get any either.{% else %} Add a read-only administrator <strong>events key</strong> under ZEN Accounts → Edit.{% endif %}{{ zen_link }}
 </div>
 {% elif log.scanned_account %}
 <p class="muted events__note">ZEN Master can't filter events for {{ obj.subtype_label }} {{ obj.kind }}s, so the console read
@@ -33,7 +33,7 @@
 {% if not log.rows and log.scanned_account and log.scanned == 0 %}
 {% elif not log.rows %}
 <p class="muted">No events for this {{ obj.kind_label|lower }} in the last {{ ranges[range_key][0] }}.
-    {%- if not log.scanned_account %} If you expected some, this account's API key may not be allowed to read events.{{ zen_link }}{% endif %}</p>
+    {%- if not log.scanned_account and not events_key %} ZEN Master shows events only to administrator keys: add a read-only <strong>events key</strong> under ZEN Accounts → Edit.{{ zen_link }}{% endif %}</p>
 {% else %}
 <table class="data-table events-log">
     <thead><tr><th>When</th><th>Type</th><th>Event</th><th>Details</th></tr></thead>

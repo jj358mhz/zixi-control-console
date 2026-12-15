@@ -94,6 +94,11 @@ class ZenAccount(Base):
     # When the account's ZEN API key expires, as entered by an admin (ZEN
     # Master's API doesn't report it). Drives the warning banner.
     api_key_expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # A second key used only to read the events log. ZEN Master shows events
+    # only to administrator keys, so this one is Read only + Administrator,
+    # while the main key stays limited by its role. None: use the main key.
+    events_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    events_key_expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -119,6 +124,12 @@ class ZenAccount(Base):
         if days < 0:
             return "expired"
         return "soon" if days <= KEY_WARN_DAYS else None
+
+    @property
+    def events_key_days_left(self) -> int | None:
+        if self.events_key_expires_on is None:
+            return None
+        return (self.events_key_expires_on - datetime.now(UTC).date()).days
 
     def __repr__(self) -> str:
         return f"<ZenAccount {self.label}>"

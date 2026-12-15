@@ -165,7 +165,10 @@ def test_empty_account_scan_blames_the_key(admin_client, account, zen):
 def test_empty_filtered_result_hints_at_the_key(admin_client, account, zen):
     c = obj("channel", 10)
     html = admin_client.get(f"/objects/{c.id}/events").get_data(as_text=True)
-    assert "No events for this channel" in html and "may not be allowed to read events" in html
+    assert (
+        "No events for this channel" in html
+        and "add a read-only <strong>events key</strong>" in html
+    )
 
 
 def test_broadcaster_events_panel(admin_client, account, zen):
@@ -212,3 +215,71 @@ def test_broadcaster_events_need_account_access(client, account, make_user, zen)
     login(client, "op@example.com", "operator-pass-1")
     assert client.get(f"/clusters/{account.id}/broadcasters/70/events").status_code == 404
     assert not zen.events_params
+
+
+def test_newest_first_pages_are_kept_and_followed(admin_client, account, zen, monkeypatch):
+    """Live ZEN Master sends events newest first: each full page is kept and the
+    next request ends at its oldest event, so no request is wasted."""
+    from app.zen import events as zen_events
+
+    zen.events_newest_first = True
+    zen.events_page_size = 4
+    monkeypatch.setattr(zen_events, "PAGE_SIZE", 4)
+    zen.events = [
+        ev(i, "broadcaster", 70, at(i * 10), short_message=f"e{i:02d}") for i in range(10)
+    ]
+    html = admin_client.get(f"/clusters/{account.id}/broadcasters/70/events").get_data(as_text=True)
+    assert all(f"e{i:02d}" in html for i in range(10)) and "Stopped after" not in html
+    assert len(zen.events_params) <= 4  # 4 + 4 + 2, plus at most one boundary repeat
+
+    zen.events_params.clear()
+    monkeypatch.setattr(zen_events, "MAX_PAGES_FILTERED", 1)
+    html = admin_client.get(f"/clusters/{account.id}/broadcasters/70/events").get_data(as_text=True)
+    assert "e09" in html and "e06" in html and "e05" not in html  # the newest 4
+    assert "older ones in this window aren" in html
+
+
+def test_events_use_the_events_key_and_nothing_else_does(admin_client, account, zen):
+    from app.crypto import encrypt
+    from app.models import db
+
+    zen.events_only_keys.add("events-key-123")
+    account.events_key_encrypted = encrypt("events-key-123")
+    db.session.commit()
+    zen.events = [ev(1, "broadcaster", 70, at(0), short_message="CPU")]
+    html = admin_client.get(f"/clusters/{account.id}/broadcasters/70/events").get_data(as_text=True)
+    assert "CPU" in html
+    used = {path: key for path, key in zen.keys_used}
+    assert used["/events"] == "events-key-123"
+    assert all(k != "events-key-123" for p, k in zen.keys_used if p != "/events")
+
+
+def test_account_form_sets_shows_masked_and_removes_the_events_key(admin_client, account, zen):
+    from app.crypto import decrypt
+    from app.models import AdminEvent, db
+
+    zen.events_only_keys.add("events-key-abcdef123456")
+    data = {
+        "label": "Prod",
+        "api_base": account.api_base,
+        "events_key": "events-key-abcdef123456",
+        "events_key_expires_on": "2027-12-15",
+    }
+    assert admin_client.post(f"/admin/accounts/{account.id}/edit", data=data).status_code == 302
+    db.session.refresh(account)
+    assert decrypt(account.events_key_encrypted) == "events-key-abcdef123456"
+    assert str(account.events_key_expires_on) == "2027-12-15"
+    page = admin_client.get("/admin/accounts").get_data(as_text=True)
+    assert "events:" in page and "events-key-abcdef123456" not in page
+    form = admin_client.get(f"/admin/accounts/{account.id}/edit").get_data(as_text=True)
+    assert "events-key-abcdef123456" not in form and "Remove the events key" in form
+
+    flashes = admin_client.post(f"/admin/accounts/{account.id}/test", follow_redirects=True)
+    assert "events key works" in flashes.get_data(as_text=True)
+
+    data = {"label": "Prod", "api_base": account.api_base, "remove_events_key": "y"}
+    admin_client.post(f"/admin/accounts/{account.id}/edit", data=data)
+    db.session.refresh(account)
+    assert account.events_key_encrypted is None and account.events_key_expires_on is None
+    last = db.session.query(AdminEvent).order_by(AdminEvent.id.desc()).first()
+    assert "events key removed" in last.summary
