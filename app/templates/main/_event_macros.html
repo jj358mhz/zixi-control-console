@@ -1,0 +1,43 @@
+{% import "objects/_cells.html" as cells with context %}
+
+{# One event's When, Type, Object and Event cells. #}
+{% macro when_cell(r) -%}
+<td class="nowrap">{% if r.at %}{{ cells.local_time(r.at) }} <span class="muted events-log__age">{{ r.at|age }}</span>{% else %}—{% endif %}</td>
+{%- endmacro %}
+
+{% macro type_cell(r) -%}
+<td class="nowrap"><span class="badge badge--status badge--status--{{ type_status.get(r.event_type, 'unknown') }}">{{ type_labels.get(r.event_type, r.event_type or '—') }}</span></td>
+{%- endmacro %}
+
+{% macro object_cell(r, many) -%}
+<td>{% if r.object.url %}<a href="{{ r.object.url }}">{{ r.object.name }}</a>{% else %}{{ r.object.name }}{% endif %}
+    <div class="obj-name__meta">{{ r.object.kind_label }}{% if many %} · {{ r.account.label }}{% endif %}</div></td>
+{%- endmacro %}
+
+{% macro event_cell(r) -%}
+<td>{{ r.short_message or '—' }}{% if r.error_code %} <span class="muted mono">· {{ r.error_code }}</span>{% endif %}</td>
+{%- endmacro %}
+
+{# Accounts that couldn't be read, or have no events key. #}
+{% macro account_notes(parts) -%}
+{% for p in parts if p.error %}
+<p class="muted events__note">Couldn't read {{ p.account.label }}'s events: {{ p.error }}</p>
+{% endfor %}
+{% for p in parts if p.log and not p.log.complete %}
+<p class="muted events__note">{{ p.account.label }}: stopped after {{ p.log.scanned }} events, so older ones aren't shown. Pick a shorter range.</p>
+{% endfor %}
+{% set keyless = parts|rejectattr('account.events_key_encrypted')|list %}
+{% if keyless and keyless|length < parts|length %}
+<p class="muted events__note">No events key for {{ keyless|map(attribute='account.label')|join(', ') }}, so {{ 'its' if keyless|length == 1 else 'their' }} events aren't shown.</p>
+{% endif %}
+{%- endmacro %}
+
+{# Shown instead of a table when no account has an events key. #}
+{% macro no_key(parts) -%}
+<div class="events__blocked" role="note">
+    ZEN Master shows its events log only to administrator API keys.
+    {% if current_user.is_admin %}Add a read-only administrator <strong>events key</strong> under
+    <a href="{{ url_for('admin.list_accounts') }}">ZEN Accounts</a> → Edit{% else %}Ask an admin to add a read-only <strong>events key</strong> to the ZEN account{% endif %}
+    to see events here.
+</div>
+{%- endmacro %}

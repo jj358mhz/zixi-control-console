@@ -6,6 +6,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.55] - 2026-12-16
+
+### ✨ Added
+- **Events tab** (#63). ZEN Master's events log for every account you can
+  see, newest first, over 6 hours, 24 hours or 7 days.
+  - Filter by type (error, warning, success, info, user action), each with
+    its count, or search messages, details, error codes and object names.
+  - Each event names its object and links to it: the console's page for a
+    source, channel or target, and the Clusters page for a broadcaster or
+    cluster. Objects the console doesn't hold show their type and ZEN id.
+  - Shows the newest 500. Accounts with no events key, or whose read failed,
+    are named above the table.
+- **Recent events on the Overview** (#63): the newest 10 errors and
+  warnings of the last 24 hours, under Needs attention, with a link to the
+  Events tab. It loads after the page and refreshes every 2 minutes, apart
+  from the 30-second status poll.
+- An account's whole events window is read at most once a minute per
+  worker, shared by the Overview and the Events tab.
+
 ## [0.0.54] - 2026-12-15
 
 ### 💄 Changed

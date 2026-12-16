@@ -38,6 +38,7 @@
             <a href="{{ url_for('router.index') }}" class="site-header__link{% if ep.startswith('router.') %} site-header__link--active{% endif %}">Router</a>
             <a href="{{ url_for('infra.clusters') }}" class="site-header__link{% if ep == 'infra.clusters' %} site-header__link--active{% endif %}">Clusters</a>
             <a href="{{ url_for('infra.mux_index') }}" class="site-header__link{% if ep.startswith('infra.mux') %} site-header__link--active{% endif %}">MUX</a>
+            <a href="{{ url_for('main.events') }}" class="site-header__link{% if ep == 'main.events' %} site-header__link--active{% endif %}">Events</a>
             <a href="{{ url_for('main.history') }}" class="site-header__link{% if ep == 'main.history' %} site-header__link--active{% endif %}">My History</a>
             {% if current_user.is_admin %}
             <a href="{{ url_for('admin.audit_log') }}" class="site-header__link{% if ep == 'admin.audit_log' %} site-header__link--active{% endif %}">Audit Log</a>
