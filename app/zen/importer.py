@@ -323,6 +323,8 @@ class Step:
     body: dict[str, Any] = field(default_factory=dict)  # for apply; may hold secrets
     shared_with: int | None = None  # an earlier row that plans the same object
     subtype: str = ""  # a new cluster's: "manual" or "aws" (its create path)
+    # A demux source: its MPTS source's name, which apply makes or finds first.
+    after: str | None = None
 
     def fail(self, message: str) -> None:
         self.action = ERROR
@@ -442,6 +444,7 @@ class _Resolver:
         self.profile_names = _names_by_id(zen.profiles)
         self.pid_ids = _ids_by_name(zen.pid_profiles)
         self.pid_names = _names_by_id(zen.pid_profiles)
+        self.source_names = _names_by_id(zen.sources)
 
     def tags(self, text: str, errors: list[str]) -> list[int]:
         out = []
@@ -702,6 +705,117 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
     return step
 
 
+# Cells a demux source's own row must leave blank: it has no input of its own.
+_NOT_FOR_DEMUX = (
+    "source_mode",
+    "source_port",
+    "source_host",
+    "source_passphrase",
+    "source_multicast",
+    "source_nic",
+    "source_fec",
+    "source_pid_mapping",
+)
+DEMUX_PROGRAM_MAX = 65535
+
+
+def _plan_demux_source(
+    eff: dict, current: dict | None, mpts: str, mpts_id: int | None, res: _Resolver, errs: list[str]
+) -> Step:
+    """A source that takes one program of the MPTS source `mpts` (POST /sources/demux).
+
+    `mpts_id` is its ZEN id, None while this workbook still creates it: apply
+    fills it in then.
+    """
+    step = Step("source", eff["source"], after=mpts)
+    bx = eff.get("source_broadcaster")
+    bx_id = res.broadcaster(bx, eff.get("cluster_id"), errs) if bx else -1
+    mbps = eff.get("source_max_bitrate")
+    body: dict[str, Any] = {
+        "name": eff["source"],
+        "protocol": "demux",
+        "source_id": mpts_id,
+        "demux_program_number": eff.get("source_program"),
+        "broadcaster_cluster_id": eff.get("cluster_id"),
+        "target_broadcaster_id": bx_id,
+        "max_bitrate": int(round(mbps * 1_000_000)) if mbps is not None else None,
+        "autopull_latency": eff.get("source_latency"),
+        "resource_tag_ids": eff.get("tag_ids"),
+    }
+    for key, value in (
+        ("alerting_profile_id", eff.get("profile_id")),
+        ("is_enabled", eff.get("enabled")),
+    ):
+        if value is not None:
+            body[key] = value
+    step.body = body
+    if current is None:
+        step.messages.append(f"demux of program {body['demux_program_number']} from {mpts}")
+        return step
+
+    step.zen_id = current.get("id")
+    step.action = UPDATE
+    family = source_family(current)
+    if family != "demux":
+        have = family.upper() if family else str(current.get("type") or "different")
+        article = "an" if have[:1] in "AEIOSaeiou" else "a"  # an SRT, a UDP
+        step.fail(
+            f"a source with this name exists in ZEN as {article} {have} source, not a demux "
+            "source; "
+            "use another name, or remove the old source first"
+        )
+        return step
+    cl = res.cluster_names
+    _cmp(
+        step,
+        "Cluster",
+        current.get("broadcaster_cluster_id"),
+        body["broadcaster_cluster_id"],
+        lambda i: cl.get(i, f"#{i}"),
+    )
+    if mpts_id is None or current.get("source_id") != mpts_id:
+        step.changes.append(
+            Change("Demux from", res.source_names.get(current.get("source_id"), "—"), mpts)
+        )
+    _cmp(
+        step,
+        "Demux program",
+        current.get("demux_program_number"),
+        body["demux_program_number"],
+    )
+    bxn = res.bx_names
+    _cmp(
+        step,
+        "Broadcaster",
+        current.get("target_broadcaster_id"),
+        bx_id,
+        lambda i: (
+            next((k for k, v in SOURCE_BROADCASTER_CHOICES.items() if v == i), None)
+            or bxn.get(i, f"#{i}")
+        ),
+    )
+    _cmp(step, "Latency (ms)", current.get("autopull_latency"), body["autopull_latency"])
+    _cmp(
+        step,
+        "Max bitrate (Mb/s)",
+        current.get("max_bitrate"),
+        body["max_bitrate"],
+        lambda b: f"{b / 1e6:g}",
+    )
+    if body["resource_tag_ids"] is not None and set(body["resource_tag_ids"]) != _tag_ids(current):
+        step.changes.append(
+            Change(
+                "Access tags",
+                res.tag_label(_tag_ids(current)),
+                res.tag_label(body["resource_tag_ids"]),
+            )
+        )
+    _plan_common(step, current, body, res)
+    if not step.changes and step.action == UPDATE:
+        step.action = UNCHANGED
+    return step
+
+
 def _plan_common(step: Step, current: dict, body: dict, res: _Resolver) -> None:
     if "password" in body and body["password"] != current.get("password"):
         step.changes.append(Change("Passphrase", "•••", "new value"))
@@ -907,6 +1021,8 @@ _SHARED_KEYS = {
         "source_nic",
         "source_fec",
         "source_pid_mapping",
+        "source_demux",
+        "source_program",
         "tags",
     ],
     "channel": ["cluster", "source", "channel_broadcaster", "tags"],
@@ -1244,6 +1360,16 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
         str(t.get("name")): k for k, rows in zen.target_groups.items() if k != "srt" for t in rows
     }
 
+    # Every source the sheet names, and whether its row demuxes: a demux source's
+    # MPTS source may sit on a later row.
+    sheet_sources: dict[str, bool] = {}
+    for row in parsed.rows["Paths"]:
+        name = row.values.get("source")
+        if name is not None:
+            sheet_sources[name] = sheet_sources.get(name, False) or bool(
+                row.values.get("source_demux")
+            )
+
     seen_path: dict[str, int] = {}
     seen: dict[str, dict[str, tuple[int, dict, Step]]] = {"source": {}, "channel": {}}
     seen_target: dict[str, int] = {}
@@ -1258,8 +1384,9 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
         paths.append(plan)
         errs = plan.errors
         errs.extend(row.problems)
+        is_demux = v.get("source_demux") is not None or v.get("source_program") is not None
         for c in SHEETS["Paths"]:
-            if c.required and v.get(c.key) is None:
+            if c.required and v.get(c.key) is None and not (is_demux and c.key in _NOT_FOR_DEMUX):
                 errs.append(f"{c.header} is required")
         # A row is a source, a source and its channel, or a whole path.
         has_channel = v.get("channel") is not None
@@ -1305,8 +1432,12 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
             "enabled",
         ):
             eff[key] = d.get(key)
+        mpts = v.get("source_demux")
+        demux = mpts is not None or v.get("source_program") is not None
+        if demux:
+            _check_demux(v, sheet_sources, sources, errs)
         for key, allowed in (("source_mode", SOURCE_MODES), ("target_mode", TARGET_MODES)):
-            if key == "target_mode" and not has_target:
+            if (key == "target_mode" and not has_target) or (key == "source_mode" and demux):
                 continue
             if eff.get(key) not in allowed:
                 errs.append(f"{key.replace('_', ' ')} “{eff.get(key)}” isn't one of the choices")
@@ -1349,10 +1480,15 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
                 shared_with=seen["source"][eff["source"]][0],
             )
             src_real = shared["source"]
+        elif demux:
+            mpts_id = (sources.get(mpts) or {}).get("id")
+            current = sources.get(eff["source"])
+            src = src_real = _plan_demux_source(eff, current, mpts, mpts_id, res, step_errs)
+            seen["source"][eff["source"]] = (row.number, eff, src)
         else:
             src = src_real = _plan_source(eff, sources.get(eff["source"]), res, step_errs)
             seen["source"][eff["source"]] = (row.number, eff, src)
-        source_mode = SOURCE_MODES[eff["source_mode"]]
+        source_mode = None if demux else SOURCE_MODES[eff["source_mode"]]
         if "source" not in shared and source_mode in LISTENING_MODES:
             bx = src.body.get("target_broadcaster_id")
             listeners.append(
@@ -1444,6 +1580,34 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
                     st.messages.append(ONLY_NEW_TAGS)
                     break  # once per row
     return Plan(account, paths, problems, not_in_sheet, infra, new_tags=dict(res.new_tags))
+
+
+def _check_demux(
+    v: dict[str, Any], sheet_sources: dict[str, bool], zen_sources: dict[str, dict], errs: list[str]
+) -> None:
+    """A demux row's own cells: its MPTS source exists and isn't a demux, a program
+    number, and nothing that only an input source has."""
+    mpts, program = v.get("source_demux"), v.get("source_program")
+    if mpts is None:
+        errs.append("Demux program needs Demux from: the MPTS source's name")
+    elif mpts == v.get("source"):
+        errs.append("a source can't demux itself")
+    elif mpts in sheet_sources:
+        if sheet_sources[mpts]:
+            errs.append(f"Demux from “{mpts}” is a demux source itself; name the MPTS source")
+    elif mpts in zen_sources:
+        if source_family(zen_sources[mpts]) == "demux":
+            errs.append(f"Demux from “{mpts}” is a demux source itself; name the MPTS source")
+    else:
+        errs.append(f"Demux from “{mpts}” isn't a source on this sheet or in ZEN")
+    if program is None:
+        if mpts is not None:
+            errs.append("a demux source needs Demux program")
+    elif not 1 <= program <= DEMUX_PROGRAM_MAX:
+        errs.append(f"Demux program must be 1–{DEMUX_PROGRAM_MAX}")
+    given = [c.header for c in SHEETS["Paths"] if c.key in _NOT_FOR_DEMUX and v.get(c.key)]
+    if given:
+        errs.append("a demux source takes no " + ", ".join(given) + "; leave them blank")
 
 
 _SHEET_ORDER = {"Tags": 0, "Clusters": 1, "Broadcasters": 2}

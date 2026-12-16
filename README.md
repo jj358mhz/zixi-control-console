@@ -103,7 +103,9 @@ HTMX, SQLite, no build step.
   - **The format:** an Excel template where each row is a full path (source
     → pass-through channel → SRT target), a source and its channel, or a
     source alone. Sources can be SRT (Listener or Caller), UDP or RTP, with
-    multicast, input NIC, FEC and PID mapping columns. Cluster-wide
+    multicast, input NIC, FEC and PID mapping columns. A **demux** row takes
+    one program of an MPTS source (e.g. an IRD's) by program number, so
+    each program becomes its own source and channel. Cluster-wide
     defaults sit on their own sheet, with dropdowns, required columns marked
     and a note on every column. The Clusters and Broadcasters sheets create
     manual and AWS clusters, and broadcasters in manual clusters. ZEN
@@ -317,6 +319,4 @@ Release notes use the CHANGELOG section's headings (🚀 Added, 💄 Changed, �
 
 ## 🛣️ Next up
 
-- Demux sources, one per program of an MPTS feed, if needed
-  ([#56](https://github.com/jj358mhz/zixi-control-console/issues/56))
 - Live events

@@ -96,6 +96,8 @@ def create_path(step: Step) -> str:
     if step.kind == "target":
         return "/targets/srt"
     proto, mode = step.body.get("protocol"), step.body.get("srt_mode")
+    if proto == "demux":
+        return "/sources/demux"
     if proto in ("udp", "rtp"):
         return "/sources/udpRtp"
     return "/sources/srtPushListener" if mode == "push" else "/sources/srtPullCaller"
@@ -152,6 +154,11 @@ def _unique_steps(plan: Plan):
             needs[("channel", by_kind["channel"].name)] = ("source", by_kind["source"].name)
         if "target" in by_kind:
             needs[("target", by_kind["target"].name)] = ("channel", by_kind["channel"].name)
+    # A demux source waits for its MPTS source only when the sheet plans that one too;
+    # otherwise the plan already holds its ZEN id.
+    for name, (s, _) in steps["source"].items():
+        if s.after is not None and s.after in steps["source"]:
+            needs[("source", name)] = ("source", s.after)
     return steps, needs
 
 
@@ -172,6 +179,8 @@ def _body(
         body["resource_tag_ids"] = sorted({i for i in real if i is not None})
     if step.kind == "broadcaster" and dep_id is not None:
         body["broadcaster_cluster_id"] = dep_id
+    if step.kind == "source" and step.after is not None and dep_id is not None:
+        body["source_id"] = dep_id  # the MPTS source, new or existing
     if step.kind == "channel":
         body["sources"] = [{"source_id": dep_id, "primary": True}]
     elif step.kind == "target":
@@ -226,9 +235,15 @@ def run(
         except ZenAPIError as e:
             return None, e
 
-    for kind in KINDS:
+    # Demux sources wait for every other source: their MPTS source's id is needed.
+    waves = [
+        (kind, {n: v for n, v in steps[kind].items() if (v[0].after is not None) == later})
+        for kind in KINDS
+        for later in ((False, True) if kind == "source" else (False,))
+    ]
+    for kind, wave in waves:
         work = []
-        for name, (step, row) in steps[kind].items():
+        for name, (step, row) in wave.items():
             dep = needs.get((kind, name))
             if step.action == ERROR:  # plan.ok rules this out; belt and braces
                 finish(Result(kind, name, row, FAILED, message="; ".join(step.messages)))
