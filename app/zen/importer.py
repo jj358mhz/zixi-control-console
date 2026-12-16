@@ -1031,7 +1031,14 @@ _SHARED_KEYS = {
 
 # ---- clusters and broadcasters ----------------------------------------------------------
 
-_CLUSTER_UPDATE = ("resource_tag_ids", "auth_mode", "dtls", "http_streaming_port", "auth_param")
+_CLUSTER_UPDATE = (
+    "resource_tag_ids",
+    "auth_mode",
+    "dtls",
+    "http_streaming_port",
+    "auth_param",
+    "configure_scte_reports",
+)
 
 
 def dns_slug(name: str) -> str:
@@ -1079,7 +1086,7 @@ def _aws_cluster_body(v: dict[str, Any], zen: ZenState, errs: list[str]) -> dict
         if v.get(col):
             body[key] = str(v[col]).strip()
     if v.get("require_eip") is not None:
-        body["require_eip"] = v["require_eip"] == "Yes"
+        body["require_eip"] = bool(v["require_eip"])
     return body
 
 
@@ -1176,6 +1183,8 @@ def _plan_infra(parsed: Parsed, zen: ZenState, res: _Resolver, problems: list[st
             body["http_streaming_port"] = v["http_port"]
         if v.get("auth_password"):
             body["auth_param"] = v["auth_password"]
+        if v.get("log_scte") is not None:
+            body["configure_scte_reports"] = bool(v["log_scte"])
         if current is not None:
             step.zen_id, step.action = current.get("id"), UNCHANGED
             if cluster_type(current) != "Manual" or not manual:
@@ -1200,6 +1209,16 @@ def _plan_infra(parsed: Parsed, zen: ZenState, res: _Resolver, problems: list[st
                 current.get("http_streaming_port"),
                 step.body.get("http_streaming_port"),
             )
+            if "configure_scte_reports" in current:
+                _cmp(
+                    step,
+                    "Log SCTE-35",
+                    _bool(current["configure_scte_reports"]) or False,
+                    step.body.get("configure_scte_reports"),
+                    _yes,
+                )
+            else:  # not in this reply: unknown, so never a change (and never re-sent)
+                step.body.pop("configure_scte_reports", None)
             if "auth_param" in step.body and step.body["auth_param"] != current.get("auth_param"):
                 step.changes.append(Change("Global password", "•••", "new value"))
             if step.changes:

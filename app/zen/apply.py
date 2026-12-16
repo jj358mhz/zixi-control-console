@@ -42,7 +42,15 @@ _UPDATE_SCHEMA = {"source": "source", "channel": "channel:passthrough", "target"
 _INFRA_UPDATE = {
     "tag": frozenset({"name", "vip"}),
     "cluster": frozenset(
-        {"name", "resource_tag_ids", "auth_mode", "auth_param", "dtls", "http_streaming_port"}
+        {
+            "name",
+            "resource_tag_ids",
+            "auth_mode",
+            "auth_param",
+            "dtls",
+            "http_streaming_port",
+            "configure_scte_reports",
+        }
     ),
     "broadcaster": frozenset(
         {

@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.57] - 2026-12-16
+
+### ✨ Added
+- **Log SCTE-35 column on the Clusters sheet.** Yes sets the cluster's "Log
+  SCTE-35 reports" (`configure_scte_reports`, broadcasters 13.1.40262 and
+  newer) when the workbook creates a Manual or AWS cluster. On an existing
+  Manual cluster a different value plans as an update. Blank leaves ZEN's
+  default on a new cluster and changes nothing on an existing one. Export
+  fills the column, and older workbooks without it read as before.
+
+### 🐛 Fixed
+- **Require elastic IP: Yes** on a new AWS cluster was sent to ZEN as
+  `false`. Yes/No cells are read as true/false, and the planner compared
+  them with the text "Yes".
+
 ## [0.0.56] - 2026-12-16
 
 ### ✨ Added

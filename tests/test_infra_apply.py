@@ -133,6 +133,36 @@ def test_existing_clusters_are_checked_not_recreated():
     ]
 
 
+def test_log_scte35_on_new_and_existing_clusters():
+    from app.zen import apply as apply_mod
+
+    (c,) = plan(book([{**NEW_CLUSTER, "log_scte": "Yes"}])).infra
+    assert c.steps[0].body["configure_scte_reports"] is True
+    (c,) = plan(book([NEW_CLUSTER])).infra
+    assert "configure_scte_reports" not in c.steps[0].body  # blank: ZEN's default
+
+    current = {
+        "id": 7,
+        "name": "us-east",
+        "dns_prefix": "us-east",
+        "auth_mode": "zen",
+        "dtls": 1,
+        "http_streaming_port": 7777,
+        "resourceTags": [{"id": 3, "name": "ops"}],
+    }
+    row = {"name": "us-east", "type": "Manual", "tags": "ops", "log_scte": "Yes"}
+    step = infra(plan(book([row]), state(clusters=[{**current, "configure_scte_reports": 0}])))[
+        "us-east"
+    ].steps[0]
+    assert step.action == "update" and step.body["configure_scte_reports"] is True
+    assert ("Log SCTE-35", "No", "Yes") in [(c.field, c.old, c.new) for c in step.changes]
+    same = state(clusters=[{**current, "configure_scte_reports": 1}])
+    assert infra(plan(book([row]), same))["us-east"].action == "unchanged"
+    # A reply without the field says nothing about it: no change, nothing re-sent.
+    assert infra(plan(book([row]), state(clusters=[current])))["us-east"].action == "unchanged"
+    assert "configure_scte_reports" in apply_mod._update_fields("cluster")
+
+
 def test_broadcaster_rules():
     p = plan(
         book(
@@ -248,6 +278,7 @@ def test_export_round_trips_cluster_settings_without_passwords():
                     "auth_mode": "zen",
                     "dtls": 2,
                     "http_streaming_port": 7777,
+                    "configure_scte_reports": 1,
                     "resourceTags": [{"name": "ops"}],
                 }
             ],
@@ -267,12 +298,13 @@ def test_export_round_trips_cluster_settings_without_passwords():
         },
     )
     (c,) = res.sheets["Clusters"]
-    assert (c["type"], c["auth_mode"], c["dtls"], c["http_port"], c["tags"]) == (
+    assert (c["type"], c["auth_mode"], c["dtls"], c["http_port"], c["tags"], c["log_scte"]) == (
         "Manual",
         "ZEN Master",
         "DTLS only",
         7777,
         "ops",
+        "Yes",
     )
     (b,) = res.sheets["Broadcasters"]
     assert (b["role"], b["api_user"], b["remote_access"], b["public_ip"]) == (

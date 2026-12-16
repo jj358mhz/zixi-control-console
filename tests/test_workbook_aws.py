@@ -153,3 +153,13 @@ def test_export_fills_aws_columns_without_secrets():
     )
     assert c["auth_mode"] == "ZEN Master" and c["bx_api_user"] == "admin"
     assert "s3cret" not in repr(res.sheets)
+
+
+def test_yes_no_cells_reach_zen_as_booleans():
+    """A Yes cell is read as True, so it must not be compared with the text "Yes"."""
+    row = {**NEW_AWS, "require_eip": "Yes", "log_scte": "Yes"}
+    body = infra(plan(book([row]), aws_state()))["AWS-NEW"].steps[0].body
+    assert body["require_eip"] is True and body["configure_scte_reports"] is True
+    row = {**NEW_AWS, "require_eip": "No", "log_scte": "No"}
+    body = infra(plan(book([row]), aws_state()))["AWS-NEW"].steps[0].body
+    assert body["require_eip"] is False and body["configure_scte_reports"] is False
