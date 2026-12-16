@@ -59,6 +59,7 @@
     {% endfor %}
 </div>
 
+<div class="overview-side">
 <section class="problems">
     <h2>Needs attention <span class="muted">({{ problems|length }})</span></h2>
     {% if problems %}
@@ -83,6 +84,14 @@
     <div class="card"><p class="muted">Nothing is bad or warning. 🎉</p></div>
     {% endif %}
 </section>
+
+{# Loads itself and refreshes on its own clock; hx-preserve keeps it through the 30 s poll. #}
+<section class="recent-events" id="recent-events" hx-preserve
+         hx-get="{{ url_for('main.overview_events') }}" hx-trigger="load, every 120s">
+    <div class="recent-events__head"><h2>Recent events</h2></div>
+    <p class="muted">Reading ZEN Master's events…</p>
+</section>
+</div>
 </div>
 {% else %}
 <div class="card">

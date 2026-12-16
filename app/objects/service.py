@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -577,3 +579,120 @@ def events_for(
         complete=complete,
         scanned_account=param is None,
     )
+
+
+# ---- events across an account (Overview and the Events page) -------------------
+
+# (account id, range key) → (EventLog, when read). Per worker, like the other caches.
+_ACCOUNT_EVENTS_CACHE: dict[tuple[int, str], tuple[EventLog, float]] = {}
+
+
+def account_events(account: ZenAccount, range_key: str) -> EventLog:
+    """Every event in the account's window, newest first, cached for a minute.
+
+    Raises ZenAPIError. Rows are copies, so callers may add to them.
+    """
+    if range_key not in zen_events.RANGES:
+        range_key = zen_events.DEFAULT_RANGE
+    key = (account.id, range_key)
+    cached = _ACCOUNT_EVENTS_CACHE.get(key)
+    if not cached or time.monotonic() - cached[1] >= zen_events.ACCOUNT_CACHE_SECONDS:
+        _, span = zen_events.RANGES[range_key]
+        end = datetime.now(UTC)
+        rows, complete = client_for(account, events=True).events(
+            end - span,
+            end,
+            max_pages=zen_events.MAX_PAGES_SCAN,
+            page_size=zen_events.PAGE_SIZE,
+        )
+        for row in rows:
+            row["at"] = parse_iso(row.get("event_date"))
+        rows.sort(key=lambda r: r["at"] or datetime.min.replace(tzinfo=UTC), reverse=True)
+        log = EventLog(rows=rows, scanned=len(rows), complete=complete, scanned_account=True)
+        cached = (log, time.monotonic())
+        _ACCOUNT_EVENTS_CACHE[key] = cached
+    log = cached[0]
+    return EventLog(
+        rows=[dict(r) for r in log.rows],
+        scanned=log.scanned,
+        complete=log.complete,
+        scanned_account=True,
+    )
+
+
+@dataclass
+class EventObject:
+    """What an event is about, for its Object column."""
+
+    name: str
+    kind_label: str
+    # The console's page for it, if the console has one.
+    url: str | None = None
+
+
+def label_events(account: ZenAccount, rows: list[dict[str, Any]]) -> None:
+    """Set row["object"] to an EventObject: the console's own object when it holds
+    one, a broadcaster or cluster by its ZEN Master name, else the type and id."""
+    from flask import url_for
+
+    from app.zen import clusters as zc
+    from app.zen.forms import lookup_options
+
+    wanted = {r.get("object_type") for r in rows}
+    objects: dict[tuple[str, str, int], ZenObject] = {}
+    kinds = {zen_events.OBJECT_KINDS[t][0] for t in wanted if t in zen_events.OBJECT_KINDS}
+    if kinds:
+        q = db.session.query(ZenObject).filter(
+            ZenObject.account_id == account.id, ZenObject.kind.in_(kinds)
+        )
+        for o in q:
+            objects[(o.kind, "" if o.kind == SOURCE else o.subtype, o.zen_id)] = o
+
+    bx: dict[int, dict[str, Any]] = {}
+    clusters: dict[int, str] = {}
+    client = client_for(account)
+    if "broadcaster" in wanted:
+        with contextlib.suppress(ZenAPIError):  # else they're named by id
+            bx = {b["id"]: b for b in zc.broadcaster_rows(client, account.id) if "id" in b}
+    if "cluster" in wanted:
+        opts = lookup_options(client, account.id, {"clusters"}, []).get("clusters")
+        if isinstance(opts, list):
+            clusters = {v: label.rsplit(" (#", 1)[0] for v, label in opts}
+
+    clusters_url = url_for("infra.clusters")
+    for r in rows:
+        object_type = str(r.get("object_type") or "")
+        try:
+            zen_id = int(r.get("object_id"))
+        except (TypeError, ValueError):
+            zen_id = None
+        label = zen_events.OBJECT_LABELS.get(object_type, object_type.replace("_", " ").title())
+        found: EventObject | None = None
+        if zen_id is not None and object_type in zen_events.OBJECT_KINDS:
+            kind, subtypes = zen_events.OBJECT_KINDS[object_type]
+            for sub in subtypes:
+                o = objects.get((kind, sub, zen_id))
+                if o is not None:
+                    found = EventObject(
+                        name=o.name,
+                        kind_label=label,
+                        url=url_for("objects.detail", object_id=o.id),
+                    )
+                    break
+        elif object_type == "broadcaster" and zen_id in bx:
+            b = bx[zen_id]
+            cid = b.get("broadcaster_cluster_id")
+            found = EventObject(
+                name=str(b.get("name") or f"#{zen_id}"),
+                kind_label=label,
+                url=clusters_url + (f"#cluster-{account.id}-{cid}" if cid else ""),
+            )
+        elif object_type == "cluster" and zen_id in clusters:
+            found = EventObject(
+                name=clusters[zen_id],
+                kind_label=label,
+                url=f"{clusters_url}#cluster-{account.id}-{zen_id}",
+            )
+        r["object"] = found or EventObject(
+            name=f"#{zen_id}" if zen_id is not None else "—", kind_label=label
+        )

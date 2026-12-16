@@ -1,0 +1,23 @@
+{% import "main/_event_macros.html" as ev with context %}
+<div class="recent-events__head">
+    <h2>Recent events <span class="muted">errors and warnings, last 24 hours</span></h2>
+    <a href="{{ url_for('main.events') }}" class="recent-events__all">All events →</a>
+</div>
+{% if parts and not parts|selectattr('account.events_key_encrypted')|list %}
+{{ ev.no_key(parts) }}
+{% else %}
+{{ ev.account_notes(parts) }}
+{% if rows %}
+{% set many = parts|length > 1 %}
+<table class="data-table events-log">
+    <thead><tr><th>When</th><th>Type</th><th>Object</th><th>Event</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr>{{ ev.when_cell(r) }}{{ ev.type_cell(r) }}{{ ev.object_cell(r, many) }}{{ ev.event_cell(r) }}</tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% elif parts|selectattr('log')|list %}
+<div class="card"><p class="muted">No errors or warnings in the last 24 hours.</p></div>
+{% endif %}
+{% endif %}

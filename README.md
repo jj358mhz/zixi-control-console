@@ -20,7 +20,13 @@ HTMX, SQLite, no build step.
 - 🧭 **Overview**: per-account status bars for sources, channels, targets and
   broadcasters, plus a **Needs attention** list of everything bad or warning,
   with ZEN Master's reason for each (e.g. "Offline", "CPU"). Refreshes every
-  30 s.
+  30 s. **Recent events** lists the newest errors and warnings of the last
+  24 hours from ZEN Master's events log.
+- 🗒️ **Events**: ZEN Master's events log for every account, newest first, over
+  6 hours, 24 hours or 7 days. Filter by type (error, warning, success, info,
+  user action) with a count for each, or search messages and object names.
+  Each event links to its source, channel, target, broadcaster or cluster.
+  Both need the account's read-only **events key**.
 - 📥 **Sources / 🔀 Channels / 📤 Targets**: one page per kind, grouped by
   account, worst status first. Each row shows:
     - a status pill and a Muted badge, with when a timed mute ends
@@ -311,9 +317,6 @@ Release notes use the CHANGELOG section's headings (🚀 Added, 💄 Changed, �
 
 ## 🛣️ Next up
 
-- Overview: a recent events log, once the console has a key whose role can
-  read ZEN Master's events
-  ([#63](https://github.com/jj358mhz/zixi-control-console/issues/63))
 - Demux sources, one per program of an MPTS feed, if needed
   ([#56](https://github.com/jj358mhz/zixi-control-console/issues/56))
 - Live events

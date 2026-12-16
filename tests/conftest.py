@@ -33,6 +33,9 @@ def app(monkeypatch, tmp_path):
 
     zen_clusters._CACHE.clear()
     zen_clusters._BX_CACHE.clear()
+    from app.objects import service as object_service
+
+    object_service._ACCOUNT_EVENTS_CACHE.clear()
 
     flask_app = create_app()
     with flask_app.app_context():

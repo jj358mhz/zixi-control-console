@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Events{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Events</h1>
+    <div class="page-header__controls">
+        <form method="get" action="{{ url_for('main.events') }}" class="events-search" role="search">
+            <input type="hidden" name="range" value="{{ range_key }}">
+            {% if type_key %}<input type="hidden" name="type" value="{{ type_key }}">{% endif %}
+            <input type="search" name="q" value="{{ q }}" placeholder="Search events or objects" aria-label="Search events or objects">
+        </form>
+        <div class="seg" role="group" aria-label="Time range">
+            {% for key, (label, _) in ranges.items() %}
+            <a class="seg__btn{% if key == range_key %} seg__btn--on{% endif %}"
+               aria-current="{{ 'true' if key == range_key else 'false' }}"
+               href="{{ url_for('main.events', range=key, type=type_key or None, q=q or None) }}" title="Last {{ label }}">{{ key }}</a>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+<p class="muted events__intro">ZEN Master's events log for every account, newest first. It's read again at most once a minute.</p>
+<div id="events-log" hx-get="{{ url_for('main.events_log', **query) }}" hx-trigger="load">
+    <p class="muted">Reading the events from ZEN Master…</p>
+</div>
+<script src="{{ url_for('static', filename='js/objects.js') }}"></script>
+{% endblock %}

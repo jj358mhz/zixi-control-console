@@ -17,4 +17,5 @@
 <div id="overview" hx-get="{{ url_for('main.overview_poll') }}" hx-trigger="every 30s" hx-swap="innerHTML">
     {% include "main/_overview.html" %}
 </div>
+<script src="{{ url_for('static', filename='js/objects.js') }}"></script>
 {% endblock %}
