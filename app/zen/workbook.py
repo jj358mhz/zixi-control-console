@@ -333,6 +333,20 @@ SHEETS: dict[str, list[Column]] = {
             "PID mapping profile name, e.g. to pick one program from an MPTS. Blank: none.",
             width=24,
         ),
+        Column(
+            "source_demux",
+            "Demux from",
+            "The MPTS source (on another row, or in ZEN) this source takes one program from. "
+            "Leave Source SRT mode, port, host, multicast and NIC blank. Blank: not a demux source.",
+            width=24,
+        ),
+        Column(
+            "source_program",
+            "Demux program",
+            "Demux sources: the MPTS program number to take, 1–65535.",
+            kind="int",
+            width=12,
+        ),
         Column("notes", "Notes", "Free text; the console ignores it.", width=30),
         Column(
             "source_id", "ZEN source ID", "Filled by export. Don't edit.", kind="zen_id", width=12
@@ -611,6 +625,14 @@ GUIDE = [
     (
         f"'{SOURCE_UDP}' / '{SOURCE_RTP}' = an IP source (e.g. an IRD) sends to the broadcaster on "
         "Source port, unicast or to Source multicast group. No latency or passphrase.",
+        None,
+    ),
+    (
+        "Demux: an MPTS (e.g. an IRD's) carries several programs. Put the MPTS on its own "
+        "source-only row, then give each program a row of its own with Demux from (the MPTS "
+        "source's name) and Demux program (its program number), and leave that row's Source "
+        "SRT mode, port, host, multicast and NIC blank. Each program becomes a source that can "
+        "have its own channel. Source latency is its pull latency.",
         None,
     ),
     (
@@ -909,8 +931,10 @@ def cluster_type(c: dict[str, Any]) -> str:
 
 
 def source_family(src: dict[str, Any]) -> str | None:
-    """srt, udp or rtp for a source the workbook can hold; None for any other kind."""
+    """srt, udp, rtp or demux for a source the workbook can hold; None for any other kind."""
     t, proto = str(src.get("type") or ""), str(src.get("protocol") or "")
+    if "demux" in (t, proto):
+        return "demux"
     if "srt" in (t, proto):
         return "srt"
     for v in (proto, t):
@@ -926,9 +950,12 @@ def _source_cells(
     cluster_names: dict[int, str],
     bx_names: dict[int, str],
     pid_names: dict[int, str],
+    source_names: dict[int, str] | None = None,
 ) -> dict[str, Any]:
     """A source's Paths cells, whatever kind of path row it's on."""
     family = source_family(src)
+    if family == "demux":
+        return _demux_cells(src, cluster_names, bx_names, source_names or {})
     if family in IP_MODES:
         mode = SOURCE_UDP if family == "udp" else SOURCE_RTP
     else:
@@ -960,6 +987,34 @@ def _source_cells(
     }
 
 
+def _demux_cells(
+    src: dict[str, Any],
+    cluster_names: dict[int, str],
+    bx_names: dict[int, str],
+    source_names: dict[int, str],
+) -> dict[str, Any]:
+    """A demux source's Paths cells: its MPTS source and program, no mode or ports."""
+    bx = src.get("target_broadcaster_id")
+    max_bitrate = src.get("max_bitrate")
+    mpts = src.get("source_id")
+    return {
+        "cluster": cluster_names.get(
+            src.get("broadcaster_cluster_id"), f"#{src.get('broadcaster_cluster_id')}"
+        ),
+        "source": src.get("name"),
+        "source_broadcaster": next(
+            (k for k, v in SOURCE_BROADCASTER_CHOICES.items() if v == bx),
+            bx_names.get(bx, f"#{bx}" if bx is not None else None),
+        ),
+        "source_latency": src.get("autopull_latency"),
+        "source_max_bitrate": round(max_bitrate / 1e6, 3) if max_bitrate else None,
+        "source_demux": source_names.get(mpts, f"#{mpts}" if mpts is not None else None),
+        "source_program": src.get("demux_program_number"),
+        "tags": _tag_names(src),
+        "source_id": src.get("id"),
+    }
+
+
 def export_rows(
     sources: list[dict[str, Any]],
     channel_groups: dict[str, list[dict[str, Any]]],
@@ -980,6 +1035,7 @@ def export_rows(
     profile_names = _names(lookups.get("event_profiles", []))
     pid_names = _names(lookups.get("pid_mapping_profiles", []))
     by_source = {s["id"]: s for s in sources if s.get("id") is not None}
+    source_names = {i: str(s.get("name")) for i, s in by_source.items()}
     by_channel = {c["id"]: c for c in channels if c.get("id") is not None}
 
     paths: list[dict[str, Any]] = []
@@ -1017,7 +1073,7 @@ def export_rows(
             full.append(
                 {
                     "path": name,
-                    **_source_cells(src, cluster_names, bx_names, pid_names),
+                    **_source_cells(src, cluster_names, bx_names, pid_names, source_names),
                     "channel": ch.get("name"),
                     "channel_broadcaster": next(
                         (
@@ -1065,7 +1121,7 @@ def export_rows(
         full.append(
             {
                 "path": ch.get("name"),
-                **_source_cells(src, cluster_names, bx_names, pid_names),
+                **_source_cells(src, cluster_names, bx_names, pid_names, source_names),
                 "channel": ch.get("name"),
                 "channel_broadcaster": next(
                     (
@@ -1087,7 +1143,12 @@ def export_rows(
             skipped.append(f"Source {s.get('name')}: {s.get('type')} sources aren't paths yet")
             continue
         used_sources.add(s["id"])
-        full.append({"path": s.get("name"), **_source_cells(s, cluster_names, bx_names, pid_names)})
+        full.append(
+            {
+                "path": s.get("name"),
+                **_source_cells(s, cluster_names, bx_names, pid_names, source_names),
+            }
+        )
 
     # Defaults: each cluster's most common value; paths keep only what differs.
     defaults: list[dict[str, Any]] = []

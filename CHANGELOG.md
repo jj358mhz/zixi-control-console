@@ -6,6 +6,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.56] - 2026-12-16
+
+### ✨ Added
+- **Demux sources in the workbook** (#56). Two new Paths columns, **Demux
+  from** and **Demux program**, turn a row into a source that takes one
+  program of an MPTS source (`POST /sources/demux`), such as one service of
+  an IRD's multicast feed. Each program can then have its own channel and
+  router input.
+  - The MPTS source goes on its own source-only row (or already exists in
+    ZEN), on any row of the sheet.
+  - Plan checks that the MPTS source exists and isn't a demux itself, that
+    the program number is 1–65535, and that the demux row leaves the input
+    cells (SRT mode, port, host, multicast, NIC, FEC, PID mapping) blank.
+    A new demux source notes its program and MPTS source on the plan.
+  - Apply creates every other source first, then the demux sources with
+    their MPTS source's id. Existing demux sources plan as updates or
+    unchanged, and export writes them back as demux rows.
+  - The Guide sheet explains demux rows. Older workbooks without the
+    columns still read as before.
+
 ## [0.0.55] - 2026-12-16
 
 ### ✨ Added
