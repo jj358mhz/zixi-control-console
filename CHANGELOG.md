@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.54] - 2026-12-15
+
+### 💄 Changed
+- **ZEN Accounts table.** Each key (API, Events) gets its own line with its
+  masked key, expiry date and days left. The events key now warns when it is
+  close to expiry, like the API key. The API base sits under the account
+  label and object counts stack, so the table fits without wrapping and the
+  actions stay on screen.
+
 ## [0.0.53] - 2026-12-15
 
 ### ✨ Added
