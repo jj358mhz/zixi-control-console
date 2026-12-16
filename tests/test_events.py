@@ -270,7 +270,7 @@ def test_account_form_sets_shows_masked_and_removes_the_events_key(admin_client,
     assert decrypt(account.events_key_encrypted) == "events-key-abcdef123456"
     assert str(account.events_key_expires_on) == "2027-12-15"
     page = admin_client.get("/admin/accounts").get_data(as_text=True)
-    assert "events:" in page and "events-key-abcdef123456" not in page
+    assert ">Events<" in page and "Dec 15, 2027" in page and "events-key-abcdef123456" not in page
     form = admin_client.get(f"/admin/accounts/{account.id}/edit").get_data(as_text=True)
     assert "events-key-abcdef123456" not in form and "Remove the events key" in form
 

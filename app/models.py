@@ -118,12 +118,7 @@ class ZenAccount(Base):
     @property
     def key_expiry_state(self) -> str | None:
         """'expired', 'soon' (within KEY_WARN_DAYS) or None."""
-        days = self.key_days_left
-        if days is None:
-            return None
-        if days < 0:
-            return "expired"
-        return "soon" if days <= KEY_WARN_DAYS else None
+        return _expiry_state(self.key_days_left)
 
     @property
     def events_key_days_left(self) -> int | None:
@@ -131,8 +126,21 @@ class ZenAccount(Base):
             return None
         return (self.events_key_expires_on - datetime.now(UTC).date()).days
 
+    @property
+    def events_key_expiry_state(self) -> str | None:
+        return _expiry_state(self.events_key_days_left)
+
     def __repr__(self) -> str:
         return f"<ZenAccount {self.label}>"
+
+
+def _expiry_state(days: int | None) -> str | None:
+    """'expired', 'soon' (within KEY_WARN_DAYS) or None."""
+    if days is None:
+        return None
+    if days < 0:
+        return "expired"
+    return "soon" if days <= KEY_WARN_DAYS else None
 
 
 class UserAccount(Base):

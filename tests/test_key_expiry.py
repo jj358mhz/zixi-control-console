@@ -42,7 +42,7 @@ def test_edit_sets_expiry_and_audits_it(admin_client, account):
         "key expiry" in db.session.query(AdminEvent).order_by(AdminEvent.id.desc()).first().summary
     )
     html = admin_client.get("/admin/accounts").get_data(as_text=True)
-    assert "Dec 9, 2027" in html and "Key expires" in html
+    assert "Dec 9, 2027" in html and "key-list" in html
 
 
 def test_no_banner_when_far_off_or_unset(admin_client, account):
