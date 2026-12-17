@@ -108,6 +108,8 @@ def create_path(step: Step) -> str:
         return "/sources/demux"
     if proto in ("udp", "rtp"):
         return "/sources/udpRtp"
+    if proto == "zixi_pull":
+        return "/sources/broadcasterPull"
     return "/sources/srtPushListener" if mode == "push" else "/sources/srtPullCaller"
 
 

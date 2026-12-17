@@ -80,6 +80,7 @@ def test_both_srt_modes_offered_for_sources_and_targets():
         wbk.SOURCE_CALLER,
         wbk.SOURCE_UDP,
         wbk.SOURCE_RTP,
+        wbk.SOURCE_ZIXI_PULL,
     ]
     assert values["TargetModes"] == [wbk.TARGET_LISTENER, wbk.TARGET_CALLER]
 

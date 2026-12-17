@@ -41,18 +41,22 @@ SOURCE_LISTENER = "Listener (sender calls in)"
 SOURCE_CALLER = "Caller (Zixi pulls)"
 SOURCE_UDP = "UDP (sender sends in)"
 SOURCE_RTP = "RTP (sender sends in)"
+SOURCE_ZIXI_PULL = "Zixi pull (Zixi pulls)"
 TARGET_LISTENER = "Listener (receiver pulls)"
 TARGET_CALLER = "Caller (Zixi pushes)"
 
 # Each list's values, and how they map onto the API.
-# srt_mode for SRT; the protocol for an IP (udpRtp) source.
+# srt_mode for SRT; the protocol for an IP (udpRtp) or Zixi pull source.
 SOURCE_MODES = {
     SOURCE_LISTENER: "push",
     SOURCE_CALLER: "pull",
     SOURCE_UDP: "udp",
     SOURCE_RTP: "rtp",
+    SOURCE_ZIXI_PULL: "zixi_pull",
 }
 IP_MODES = ("udp", "rtp")
+ZIXI_PULL = "zixi_pull"
+ZIXI_DEFAULT_PORT = 2088  # a Zixi broadcaster's port when the row leaves it blank
 # Modes whose source listens on a port of its named broadcaster.
 LISTENING_MODES = ("push", *IP_MODES)
 TARGET_MODES = {TARGET_LISTENER: True, TARGET_CALLER: False}  # pull_mode
@@ -211,7 +215,7 @@ SHEETS: dict[str, list[Column]] = {
             "source_port",
             "Source port",
             "Listener, UDP, RTP: the port the source listens on. Caller: the remote port it "
-            "pulls from.",
+            "pulls from. Zixi pull: the remote broadcaster's port; blank: 2088.",
             True,
             kind="int",
             width=12,
@@ -219,7 +223,7 @@ SHEETS: dict[str, list[Column]] = {
         Column(
             "source_host",
             "Source remote host",
-            "Caller only: the host or IP to pull from.",
+            "Caller and Zixi pull: the host or IP to pull from.",
             width=22,
         ),
         Column(
@@ -346,6 +350,12 @@ SHEETS: dict[str, list[Column]] = {
             "Demux sources: the MPTS program number to take, 1–65535.",
             kind="int",
             width=12,
+        ),
+        Column(
+            "source_stream",
+            "Source stream ID",
+            "Zixi pull only: the stream's ID on the broadcaster it pulls from.",
+            width=24,
         ),
         Column("notes", "Notes", "Free text; the console ignores it.", width=30),
         Column(
@@ -939,10 +949,12 @@ def cluster_type(c: dict[str, Any]) -> str:
 
 
 def source_family(src: dict[str, Any]) -> str | None:
-    """srt, udp, rtp or demux for a source the workbook can hold; None for any other kind."""
+    """srt, udp, rtp, demux or zixi_pull for a source the workbook can hold; None otherwise."""
     t, proto = str(src.get("type") or ""), str(src.get("protocol") or "")
     if "demux" in (t, proto):
         return "demux"
+    if ZIXI_PULL in (t, proto):
+        return ZIXI_PULL
     if "srt" in (t, proto):
         return "srt"
     for v in (proto, t):
@@ -966,9 +978,11 @@ def _source_cells(
         return _demux_cells(src, cluster_names, bx_names, source_names or {})
     if family in IP_MODES:
         mode = SOURCE_UDP if family == "udp" else SOURCE_RTP
+    elif family == ZIXI_PULL:
+        mode = SOURCE_ZIXI_PULL
     else:
         mode = SOURCE_LISTENER if src.get("srt_mode") == "push" else SOURCE_CALLER
-    listening = mode != SOURCE_CALLER
+    listening = mode not in (SOURCE_CALLER, SOURCE_ZIXI_PULL)
     bx = src.get("target_broadcaster_id")
     max_bitrate = src.get("max_bitrate")
     pid = src.get("pid_mapping_profile_id")
@@ -990,6 +1004,7 @@ def _source_cells(
         "source_nic": src.get("input_nic") or None,
         "source_fec": "Yes" if family == "rtp" and src.get("use_fec") in (True, 1, "1") else None,
         "source_pid_mapping": pid_names.get(pid, f"#{pid}") if pid else None,
+        "source_stream": (src.get("input_id") or None) if family == ZIXI_PULL else None,
         "tags": _tag_names(src),
         "source_id": src.get("id"),
     }
