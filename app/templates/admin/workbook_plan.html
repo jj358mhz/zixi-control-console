@@ -32,7 +32,10 @@
 
 <div class="plan__summary">
     <div class="plan__totals">
-        <div class="plan__total"><span class="plan__num">{{ plan.paths|length }}</span> path{{ '' if plan.paths|length == 1 else 's' }}</div>
+        {% set n_paths = plan.paths|selectattr('sheet', 'equalto', 'Paths')|list|length %}
+        {% set n_targets = plan.paths|length - n_paths %}
+        <div class="plan__total"><span class="plan__num">{{ n_paths }}</span> path{{ '' if n_paths == 1 else 's' }}</div>
+        {% if n_targets %}<div class="plan__total"><span class="plan__num">{{ n_targets }}</span> target row{{ '' if n_targets == 1 else 's' }}</div>{% endif %}
         {% if plan.infra %}<div class="plan__total"><span class="plan__num">{{ plan.infra|length }}</span> row{{ '' if plan.infra|length == 1 else 's' }} on {{ sheets|unique|join(', ') }}</div>{% endif %}
         {% for a in ['create', 'update', 'unchanged', 'error'] %}
         <div class="plan__total plan__total--{{ a }}"><span class="plan__num">{{ row_counts[a] }}</span> {{ words[a]|lower }}</div>
@@ -145,7 +148,7 @@
     <table class="data-table plan__table">
         <thead><tr><th>Path</th><th>Source</th><th>Channel</th><th>Target</th></tr></thead>
         <tbody>
-        {% for p in plan.paths %}
+        {% for p in plan.paths if p.sheet == 'Paths' %}
         <tr class="plan__row" data-action="{{ p.action }}">
             <td class="plan__path">
                 <strong>{{ p.path }}</strong>
@@ -161,9 +164,29 @@
         {% endfor %}
         </tbody>
     </table>
+    {% if n_targets %}
+    <h2 class="plan__sheet">Targets</h2>
+    <table class="data-table plan__table">
+        <thead><tr><th>Target</th><th>Plan</th></tr></thead>
+        <tbody>
+        {% for p in plan.paths if p.sheet == 'Targets' %}
+        <tr class="plan__row" data-action="{{ p.action }}">
+            <td class="plan__path">
+                <strong>{{ p.path }}</strong>
+                <div class="muted">Targets row {{ p.row }} · {{ p.cluster }}</div>
+                {% for e in p.errors %}<div class="plan__error">{{ e }}</div>{% endfor %}
+            </td>
+            {% if p.steps %}{{ step_cell(p.steps[0]) }}
+            {% elif p.waits %}<td class="plan__waits">Waits: {{ p.waits }}. Apply this workbook, then upload and plan it again to add this target.</td>
+            {% else %}<td class="muted">Not planned until the row's errors are fixed.</td>{% endif %}
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
 </div>
 {% else %}
-<p class="muted">The Paths sheet has no rows.</p>
+<p class="muted">The Paths and Targets sheets have no rows.</p>
 {% endif %}
 
 {% if plan.not_in_sheet %}

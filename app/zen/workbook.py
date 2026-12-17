@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import io
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -569,6 +569,51 @@ SHEETS: dict[str, list[Column]] = {
     ],
 }
 
+
+def _paths_col(key: str, **changes: Any) -> Column:
+    col = next(c for c in SHEETS["Paths"] if c.key == key)
+    return replace(col, **changes) if changes else col
+
+
+# Targets: one row per output (a slicer's or multiviewer's input), each starting on a
+# channel. The router moves targets between channels afterwards, so an existing
+# target's channel is left alone.
+SHEETS["Targets"] = [
+    Column("target", "Target name", "Unique among targets, here and on Paths.", True, width=24),
+    Column(
+        "cluster", "Cluster", "Cluster name. Its Defaults row fills blank cells.", True, width=20
+    ),
+    Column(
+        "channel",
+        "Starting channel",
+        "The pass-through channel a new target starts on: one on the Paths sheet or already "
+        "in ZEN, on this cluster. An existing target stays on whatever channel it's on.",
+        True,
+        width=26,
+    ),
+    _paths_col("target_mode"),
+    _paths_col("target_host"),
+    _paths_col(
+        "target_port",
+        required=True,
+        note="Listener: the port Zixi listens on, unique in the cluster. Caller: the "
+        "receiver's port.",
+    ),
+    _paths_col("target_passphrase"),
+    _paths_col("target_stream_id"),
+    _paths_col("target_latency"),
+    _paths_col("target_encryption"),
+    _paths_col("tags", note="Tag names, comma-separated. Blank: the cluster's tags (Defaults)."),
+    _paths_col("target_pid_mapping"),
+    _paths_col("target_scte35_pid"),
+    Column("notes", "Notes", "Free text; the console ignores it.", width=30),
+    _paths_col("target_id"),
+]
+SHEETS = {
+    name: SHEETS[name]
+    for name in ("Defaults", "Paths", "Targets", "Clusters", "Broadcasters", "Tags")
+}
+
 # Path columns that, left blank, take the cluster's value from Defaults.
 DEFAULTED = [
     "source_mode",
@@ -606,8 +651,15 @@ GUIDE = [
         None,
     ),
     (
-        "Defaults — one row per cluster: settings its paths share. A blank cell in Paths "
-        "takes the cluster's value from here.",
+        "Targets — one row per output (a slicer's or multiviewer's input): its port, "
+        "passphrase and the channel it starts on, from Paths or already in ZEN. Many targets "
+        "can start on one channel, and the source is never repeated. Once a target exists, "
+        "the router moves it between channels and the workbook leaves its channel alone.",
+        None,
+    ),
+    (
+        "Defaults — one row per cluster: settings its paths and targets share. A blank cell "
+        "in Paths or Targets takes the cluster's value from here.",
         None,
     ),
     (
@@ -757,7 +809,7 @@ def _add_sheet(wb: Workbook, name: str) -> Worksheet:
             for r in range(FIRST_ROW, FIRST_ROW + 200):
                 ws.cell(row=r, column=i).number_format = "@"
     ws.row_dimensions[2].height = 42
-    ws.freeze_panes = f"{'B' if name == 'Paths' else 'A'}{FIRST_ROW}"
+    ws.freeze_panes = f"{'B' if name in ('Paths', 'Targets') else 'A'}{FIRST_ROW}"
     ws.auto_filter.ref = f"A1:{get_column_letter(len(cols))}1"
     return ws
 
@@ -889,6 +941,16 @@ EXAMPLE: dict[str, list[dict[str, Any]]] = {
             "target_port": 41005,
         },
     ],
+    # Slicer inputs that all start on EAST-SRC-001's channel, without repeating its source.
+    "Targets": [
+        {
+            "target": f"EAST-SLICER-{n:02}",
+            "cluster": "EAST-INGEST",
+            "channel": "EAST-SRC-001",
+            "target_port": 45000 + 5 * n,
+        }
+        for n in (1, 2, 3)
+    ],
 }
 
 
@@ -936,6 +998,10 @@ class Export:
     @property
     def paths(self) -> int:
         return len(self.sheets["Paths"])
+
+    @property
+    def targets(self) -> int:
+        return len(self.sheets.get("Targets", []))
 
 
 def _most_common(values: list[Any]) -> Any:
@@ -1064,8 +1130,8 @@ def export_rows(
     paths: list[dict[str, Any]] = []
     skipped: list[str] = []
     used_sources: set[int] = set()
-    used_channels: set[int] = set()
     full: list[dict[str, Any]] = []  # every path value, before defaults are taken out
+    target_full: list[dict[str, Any]] = []  # every Targets row, likewise
 
     for list_key, rows in targets.items():
         for t in rows:
@@ -1082,30 +1148,13 @@ def export_rows(
                 kind = (src or {}).get("type") or "no"
                 skipped.append(f"Target {name}: its channel has {kind} source, not SRT or UDP/RTP")
                 continue
-            used_sources.add(src["id"])
-            used_channels.add(ch["id"])
             pull = t.get("pull_mode") in (True, 1, "1")
-            notes = []
-            if ch.get("broadcaster_cluster_id") not in (None, src.get("broadcaster_cluster_id")):
-                notes.append(
-                    "channel on cluster "
-                    + cluster_names.get(
-                        ch["broadcaster_cluster_id"], f"#{ch['broadcaster_cluster_id']}"
-                    )
-                )
-            full.append(
+            cluster_id = ch.get("broadcaster_cluster_id") or src.get("broadcaster_cluster_id")
+            # A Targets row: the target, starting (in a new workbook) on its channel now.
+            target_full.append(
                 {
-                    "path": name,
-                    **_source_cells(src, cluster_names, bx_names, pid_names, source_names),
+                    "cluster": cluster_names.get(cluster_id, f"#{cluster_id}"),
                     "channel": ch.get("name"),
-                    "channel_broadcaster": next(
-                        (
-                            k
-                            for k, v in CHANNEL_BROADCASTER_CHOICES.items()
-                            if v == ch.get("target_broadcaster_id")
-                        ),
-                        None,
-                    ),
                     "target": name,
                     "target_mode": TARGET_LISTENER if pull else TARGET_CALLER,
                     "target_host": None if pull else t.get("host"),
@@ -1124,26 +1173,27 @@ def export_rows(
                     "reassignment_protection": _yes_no(t.get("reassignment_protection")),
                     "termination_protection": _yes_no(t.get("termination_protection")),
                     "enabled": _yes_no(t.get("is_enabled")),
-                    "notes": "; ".join(notes) or None,
-                    "channel_id": ch["id"],
+                    "tags": _tag_names(t) or None,
                     "target_id": t.get("id"),
                 }
             )
 
-    # Channels with no target: source + channel rows (a feed's channel, waiting for targets).
+    # Every channel: a source + channel row. Its targets are on the Targets sheet.
     for ch in channels:
-        if ch.get("id") in used_channels:
-            continue
         src = by_source.get(_primary_source_id(ch))
         if src is None or source_family(src) is None:
             kind = (src or {}).get("type") or "no"
             skipped.append(f"Channel {ch.get('name')}: no target, and {kind} source")
             continue
-        used_channels.add(ch["id"])
         used_sources.add(src["id"])
+        notes = None
+        if ch.get("broadcaster_cluster_id") not in (None, src.get("broadcaster_cluster_id")):
+            cid = ch["broadcaster_cluster_id"]
+            notes = f"channel on cluster {cluster_names.get(cid, f'#{cid}')}"
         full.append(
             {
                 "path": ch.get("name"),
+                "notes": notes,
                 **_source_cells(src, cluster_names, bx_names, pid_names, source_names),
                 "channel": ch.get("name"),
                 "channel_broadcaster": next(
@@ -1176,8 +1226,9 @@ def export_rows(
     # Defaults: each cluster's most common value; paths keep only what differs.
     defaults: list[dict[str, Any]] = []
     per_cluster: dict[str, list[dict[str, Any]]] = {}
-    for p in full:
+    for p in [*full, *target_full]:
         per_cluster.setdefault(p["cluster"], []).append(p)
+    target_rows: list[dict[str, Any]] = []
     default_keys = [c.key for c in SHEETS["Defaults"] if c.key != "cluster"]
     for cluster, items in sorted(per_cluster.items()):
         d = {"cluster": cluster}
@@ -1185,7 +1236,8 @@ def export_rows(
             d[key] = _most_common([p.get(key) for p in items])
         defaults.append(d)
         for p in items:
-            row = {c.key: p.get(c.key) for c in SHEETS["Paths"]}
+            sheet = "Targets" if "target" in p else "Paths"
+            row = {c.key: p.get(c.key) for c in SHEETS[sheet]}
             for key in DEFAULTED:
                 if row.get(key) == d.get(key):
                     row[key] = None
@@ -1199,8 +1251,9 @@ def export_rows(
                 if p.get(key) not in (None, d.get(key)):
                     extra = f"{SHEETS_HEADER[key]}: {p[key]}"
                     row["notes"] = f"{row['notes']}; {extra}" if row.get("notes") else extra
-            paths.append(row)
+            (target_rows if sheet == "Targets" else paths).append(row)
     paths.sort(key=lambda r: (r["cluster"], str(r["path"])))
+    target_rows.sort(key=lambda r: (r["cluster"], str(r["target"])))
 
     for key, rows in channel_groups.items():
         if key != "delivery":
@@ -1262,6 +1315,7 @@ def export_rows(
     return Export(
         sheets={
             "Paths": paths,
+            "Targets": target_rows,
             "Defaults": defaults,
             "Clusters": cluster_rows,
             "Broadcasters": bx_rows,

@@ -137,7 +137,8 @@ class Result:
 @dataclass
 class Outcome:
     results: list[Result] = field(default_factory=list)
-    rows: dict[int, list[int | None]] = field(default_factory=dict)  # sheet row → 3 ids
+    rows: dict[int, list[int | None]] = field(default_factory=dict)  # Paths row → 3 ids
+    targets: dict[int, int | None] = field(default_factory=dict)  # Targets row → its id
 
     def counts(self) -> dict[str, int]:
         out: dict[str, int] = {}
@@ -162,13 +163,17 @@ def _unique_steps(plan: Plan):
                 steps[s.kind][s.name] = (s, p.row)
         if "channel" in by_kind:
             needs[("channel", by_kind["channel"].name)] = ("source", by_kind["source"].name)
-        if "target" in by_kind:
+        if "target" in by_kind and "channel" in by_kind:
             needs[("target", by_kind["target"].name)] = ("channel", by_kind["channel"].name)
     # A demux source waits for its MPTS source only when the sheet plans that one too;
     # otherwise the plan already holds its ZEN id.
     for name, (s, _) in steps["source"].items():
         if s.after is not None and s.after in steps["source"]:
             needs[("source", name)] = ("source", s.after)
+    # A Targets-sheet target starting on a channel this workbook creates waits for it.
+    for name, (s, _) in steps["target"].items():
+        if s.after is not None:
+            needs[("target", name)] = ("channel", s.after)
     return steps, needs
 
 
@@ -201,7 +206,7 @@ def _body(
         body["source_id"] = dep_id  # the MPTS source, new or existing
     if step.kind == "channel":
         body["sources"] = [{"source_id": dep_id, "primary": True}]
-    elif step.kind == "target":
+    elif step.kind == "target" and dep_id is not None:
         body["passthrough_channel_id"] = dep_id
     if step.action == UPDATE:
         allowed = _update_fields(step.kind)
@@ -255,7 +260,14 @@ def run(
 
     # Demux sources wait for every other source: their MPTS source's id is needed.
     waves = [
-        (kind, {n: v for n, v in steps[kind].items() if (v[0].after is not None) == later})
+        (
+            kind,
+            {
+                n: v
+                for n, v in steps[kind].items()
+                if kind != "source" or (v[0].after is not None) == later
+            },
+        )
         for kind in KINDS
         for later in ((False, True) if kind == "source" else (False,))
     ]
@@ -329,6 +341,9 @@ def run(
 
     for p in plan.paths:
         by_kind = {s.kind: s.name for s in p.steps}
+        if p.sheet == "Targets":
+            out.targets[p.row] = ids.get(("target", by_kind.get("target", "")))
+            continue
         out.rows[p.row] = [ids.get((k, by_kind[k])) if k in by_kind else None for k in PATH_KINDS]
     return out
 
@@ -347,8 +362,12 @@ def fingerprint(plan: Plan) -> str:
     return hashlib.sha256(json.dumps([shape, plan.problems]).encode()).hexdigest()[:16]
 
 
-def with_ids(data: bytes, rows: dict[str, list[int | None]]) -> bytes:
-    """The uploaded workbook with each Paths row's ZEN ids filled in."""
+def with_ids(
+    data: bytes,
+    rows: dict[str, list[int | None]],
+    targets: dict[str, int | None] | None = None,
+) -> bytes:
+    """The uploaded workbook with each Paths and Targets row's ZEN ids filled in."""
     import io
 
     from openpyxl import load_workbook
@@ -364,6 +383,14 @@ def with_ids(data: bytes, rows: dict[str, list[int | None]]) -> bytes:
     ]
     for row, ids in rows.items():
         for col, zen_id in zip(cols, ids, strict=False):
+            if col and zen_id is not None:
+                ws.cell(int(row), col).value = zen_id
+    sheet = next((n for n in wb.sheetnames if n.strip().lower() == "targets"), None)
+    if targets and sheet:
+        ws = wb[sheet]
+        headers = {str(c.value).strip().lower(): c.column for c in ws[1] if c.value}
+        col = headers.get(next(c.header for c in SHEETS["Targets"] if c.key == "target_id").lower())
+        for row, zen_id in targets.items():
             if col and zen_id is not None:
                 ws.cell(int(row), col).value = zen_id
     buf = io.BytesIO()
@@ -426,7 +453,12 @@ def _execute(app: Any, run_id: int, plan: Plan) -> None:
                 audit=audit,
                 progress=progress,
             )
-            run_row.rows_json = json.dumps({"rows": {str(k): v for k, v in result.rows.items()}})
+            run_row.rows_json = json.dumps(
+                {
+                    "rows": {str(k): v for k, v in result.rows.items()},
+                    "targets": {str(k): v for k, v in result.targets.items()},
+                }
+            )
             run_row.status = "done"
             counts = result.counts()
             summary = ", ".join(f"{n} {k.replace('_', ' ')}" for k, n in sorted(counts.items()))

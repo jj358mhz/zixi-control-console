@@ -37,6 +37,7 @@ def test_template_sheets_headers_and_lists():
         "Guide",
         "Defaults",
         "Paths",
+        "Targets",
         "Clusters",
         "Broadcasters",
         "Tags",
@@ -190,18 +191,26 @@ def test_export_paths_defaults_and_overrides():
     assert d["source_broadcaster"] == "bx-5" and d["source_max_bitrate"] == 25
     assert d["source_latency"] == 1000 and d["target_encryption"] == "aes256"
 
+    # Paths: one source + channel row per channel; targets are on the Targets sheet.
     p1, p2, p3 = res.sheets["Paths"]
     # Values equal to the cluster's default are left blank.
     assert p1["source_mode"] is None and p1["source_latency"] is None
-    assert (p1["source"], p1["channel"], p1["target"]) == ("src-1", "src-1", "out-1")
-    assert (p1["source_port"], p1["target_port"]) == (40005, 45899)
-    assert (p1["source_id"], p1["channel_id"], p1["target_id"]) == (1, 10, 100)
+    assert (p1["source"], p1["channel"], p1["target"]) == ("src-1", "src-1", None)
+    assert p1["source_port"] == 40005
+    assert (p1["source_id"], p1["channel_id"], p1["target_id"]) == (1, 10, None)
     assert p2["source_port"] == 40010
-    # A caller source and a caller target carry their own mode, host and port.
+    # A caller source carries its own mode, host and port.
     assert p3["source_mode"] == wbk.SOURCE_CALLER and p3["source_host"] == "47.1.1.1"
     assert p3["source_port"] == 10122 and p3["source_latency"] == 4000
-    assert p3["target_mode"] == wbk.TARGET_CALLER and p3["target_host"] == "slicer.example"
-    assert p3["target_stream_id"] == "x"
+
+    t1, t2, t3 = res.sheets["Targets"]
+    assert (t1["target"], t1["cluster"], t1["channel"]) == ("out-1", "east", "src-1")
+    assert (t1["target_port"], t1["target_id"]) == (45899, 100)
+    assert t1["target_mode"] is None and t1["target_encryption"] is None  # the defaults
+    assert t2["target_port"] == 45900
+    # A caller target carries its own mode and host.
+    assert t3["target_mode"] == wbk.TARGET_CALLER and t3["target_host"] == "slicer.example"
+    assert t3["target_stream_id"] == "x" and t3["channel"] == "src-3"
     assert res.skipped == []
 
 
@@ -225,13 +234,15 @@ def test_export_lists_what_isnt_a_path():
         },
         {},
     )
-    # A channel with no target is a source + channel row; a source on no channel, source only.
+    # Each channel is a source + channel row; a source on no channel, source only.
     by_path = {p["path"]: p for p in res.sheets["Paths"]}
-    assert set(by_path) == {"ok", "empty", "lonely"}
+    assert set(by_path) == {"c", "empty", "lonely"}
     assert by_path["empty"]["channel"] == "empty" and by_path["empty"]["target"] is None
     assert by_path["empty"]["source"] == "src-1" and by_path["empty"]["channel_id"] == 12
     assert by_path["lonely"]["channel"] is None and by_path["lonely"]["source_id"] == 3
-    assert by_path["ok"]["cluster"] == "#4328"  # no cluster list: shown by id
+    assert by_path["c"]["cluster"] == "#4328"  # no cluster list: shown by id
+    (ok,) = res.sheets["Targets"]
+    assert (ok["target"], ok["channel"], ok["cluster"]) == ("ok", "c", "#4328")
     joined = "\n".join(res.skipped)
     for words in (
         "Target yt: rtmp targets",
@@ -256,10 +267,11 @@ def test_export_notes_per_path_differences():
         },
     )
     c = res.sheets["Paths"][2]
-    # Differing tags get the path's own column; other differences go in Notes.
-    assert c["tags"] == "other" and "Access tags" not in c["notes"]
-    assert "Reassignment protection: Yes" in c["notes"]
+    # Differing tags get the row's own column; other differences go in Notes.
+    assert c["tags"] == "other" and not c.get("notes")
     assert res.sheets["Paths"][0]["tags"] is None  # same as the cluster's
+    tc = res.sheets["Targets"][2]
+    assert "Reassignment protection: Yes" in tc["notes"]
 
 
 # ---- pages ----------------------------------------------------------------------------
@@ -324,7 +336,7 @@ def test_export_writes_pid_profile_and_scte35_pid():
     )
     (d,) = res.sheets["Defaults"]
     assert d["target_pid_mapping"] == "Keep video+audio"
-    a, b, c = res.sheets["Paths"]
+    a, b, c = res.sheets["Targets"]
     assert a["target_pid_mapping"] is None and a["target_scte35_pid"] is None
     assert b["target_scte35_pid"] == 500
     assert c["target_pid_mapping"] == "#9"  # not in the list: shown by id
