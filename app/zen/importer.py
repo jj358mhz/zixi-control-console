@@ -41,8 +41,9 @@ MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_PATHS = 5000
 # User PIDs: 0x0010–0x1FFE (lower ones are reserved, 0x1FFF is null packets).
 SCTE35_PID_MIN, SCTE35_PID_MAX = 16, 8190
-PLANNED_SHEETS = ("Defaults", "Paths", "Clusters", "Broadcasters", "Tags")
-OPTIONAL_SHEETS = ("Clusters", "Broadcasters", "Tags")  # a workbook without them still plans
+PLANNED_SHEETS = ("Defaults", "Paths", "Targets", "Clusters", "Broadcasters", "Tags")
+# A workbook without these still plans.
+OPTIONAL_SHEETS = ("Targets", "Clusters", "Broadcasters", "Tags")
 
 CREATE, UPDATE, UNCHANGED, ERROR = "create", "update", "unchanged", "error"
 WAITS = "waits"  # a path on a cluster or broadcaster this workbook creates: plan again after
@@ -66,7 +67,7 @@ class Problem(str):
     """A plan-level problem, with the part of the workbook it stops (None: all of it).
 
     Parts are the sheets Apply can take one at a time: Tags, Clusters, Broadcasters,
-    Paths. A broken Defaults row stops nothing itself (part "Defaults"): every path
+    Paths, Targets. A broken Defaults row stops nothing itself (part "Defaults"): every path
     on its cluster is an error row already.
     """
 
@@ -78,7 +79,8 @@ class Problem(str):
         return obj
 
 
-PARTS = ("Tags", "Clusters", "Broadcasters", "Paths")
+PARTS = ("Tags", "Clusters", "Broadcasters", "Paths", "Targets")
+ROW_SHEETS = ("Paths", "Targets")  # their rows are Plan.paths; the rest are Plan.infra
 
 
 def _sheet_part(sheet: str) -> str:
@@ -360,7 +362,8 @@ class Step:
     body: dict[str, Any] = field(default_factory=dict)  # for apply; may hold secrets
     shared_with: int | None = None  # an earlier row that plans the same object
     subtype: str = ""  # a new cluster's: "manual" or "aws" (its create path)
-    # A demux source: its MPTS source's name, which apply makes or finds first.
+    # A demux source: its MPTS source's name, which apply makes or finds first. A
+    # Targets-sheet target: its starting channel, when this workbook creates it.
     after: str | None = None
 
     def fail(self, message: str) -> None:
@@ -428,7 +431,8 @@ class Plan:
         return sum(1 for p in self.paths if p.action == WAITS)
 
     def rows_of(self, part: str) -> list[PathPlan]:
-        return self.paths if part == "Paths" else [p for p in self.infra if p.sheet == part]
+        rows = self.paths if part in ROW_SHEETS else self.infra
+        return [p for p in rows if p.sheet == part]
 
     def blocking(self, part: str) -> list[str]:
         """Problems that stop `part` being applied: its own and the whole workbook's."""
@@ -480,10 +484,10 @@ class Plan:
         keep = [p for part in chosen for p in self.rows_of(part) if p.action != ERROR]
         return Plan(
             self.account,
-            paths=[p for p in keep if p.sheet == "Paths"],
+            paths=[p for p in keep if p.sheet in ROW_SHEETS],
             problems=[],
             not_in_sheet=self.not_in_sheet,
-            infra=[p for p in keep if p.sheet != "Paths"],
+            infra=[p for p in keep if p.sheet not in ROW_SHEETS],
             new_tags=self.new_tags,
         )
 
@@ -1031,7 +1035,11 @@ def _plan_target(
     channels_by_id: dict[int, dict],
     res: _Resolver,
     errs: list[str],
+    *,
+    starting: bool = False,
 ) -> Step:
+    """An SRT target on `channel_step`'s channel. `starting` (a Targets-sheet row): the
+    channel is only where a new target starts; an existing one stays where it is."""
     step = Step("target", eff["target"])
     pull = TARGET_MODES.get(eff.get("target_mode"), True)
     if not pull and not eff.get("target_host"):
@@ -1069,6 +1077,8 @@ def _plan_target(
     step.body = body
     if current is None:
         return step
+    if starting:
+        del body["passthrough_channel_id"]
     step.zen_id = current.get("id")
     step.action = UPDATE
     _cmp(
@@ -1100,7 +1110,7 @@ def _plan_target(
     _cmp(step, "SCTE-35 PID", current.get("scte35_pid"), body.get("scte35_pid"))
     old_ch = current.get("passthrough_channel_id")
     ch_name = channels_by_id.get(old_ch, {}).get("name") if old_ch else None
-    if channel_step.zen_id is None or old_ch != channel_step.zen_id:
+    if not starting and (channel_step.zen_id is None or old_ch != channel_step.zen_id):
         new = channel_step.name + (" (new)" if channel_step.zen_id is None else "")
         step.changes.append(Change("Channel", ch_name or (f"#{old_ch}" if old_ch else "none"), new))
         if (
@@ -1705,6 +1715,21 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
         plan.steps = [src, ch, tg]
         errs.extend(step_errs)
 
+    paths.extend(
+        _plan_targets_sheet(
+            parsed,
+            defaults,
+            res,
+            channels,
+            channels_by_id,
+            targets,
+            other_targets,
+            paths,
+            seen,
+            seen_target,
+            listeners,
+        )
+    )
     _check_ports(listeners, zen, res)
     named = {
         "source": set(seen["source"]),
@@ -1739,6 +1764,142 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
                     st.messages.append(ONLY_NEW_TAGS)
                     break  # once per row
     return Plan(account, paths, problems, not_in_sheet, infra, new_tags=dict(res.new_tags))
+
+
+def _plan_targets_sheet(
+    parsed: Parsed,
+    defaults: dict[str, dict],
+    res: _Resolver,
+    channels: dict[str, dict],
+    channels_by_id: dict[int, dict],
+    targets: dict[str, dict],
+    other_targets: dict[str, str],
+    path_plans: list[PathPlan],
+    seen: dict[str, dict[str, tuple[int, dict, Step]]],
+    seen_target: dict[str, int],
+    listeners: list[_Listener],
+) -> list[PathPlan]:
+    """The Targets sheet: one target per row, starting on a channel from Paths or ZEN."""
+    by_row = {p.row: p for p in path_plans}
+    channel_row: dict[str, int] = {}  # a channel's first Paths row
+    for row in parsed.rows["Paths"]:
+        name = row.values.get("channel")
+        if name is not None:
+            channel_row.setdefault(name, row.number)
+    on_sheet: dict[str, int] = {}
+    out: list[PathPlan] = []
+    for row in parsed.rows.get("Targets", []):
+        v = row.values
+        plan = PathPlan(
+            str(v.get("target") or f"row {row.number}"),
+            row.number,
+            str(v.get("cluster") or "—"),
+            sheet="Targets",
+        )
+        out.append(plan)
+        errs = plan.errors
+        errs.extend(row.problems)
+        for c in SHEETS["Targets"]:
+            if c.required and v.get(c.key) is None:
+                errs.append(f"{c.header} is required")
+        d = defaults.get(v.get("cluster"))
+        if v.get("cluster") and d is None:
+            errs.append(f"cluster “{v['cluster']}” has no Defaults row")
+        elif d and d.get("broken"):
+            errs.append(f"cluster “{v['cluster']}”'s Defaults row has errors (see above)")
+        if d is None or errs:
+            continue
+        if d.get("waits"):
+            plan.waits = f"cluster {v['cluster']} is created by this workbook"
+            continue
+
+        eff = dict(v)
+        for key in DEFAULTED:
+            if eff.get(key) is None:
+                eff[key] = d.get(key)
+        if v.get("tags"):
+            eff["tag_ids"] = res.tags(v["tags"], errs)
+            if not eff["tag_ids"] and not errs:
+                errs.append("Access tags has no tag names")
+        else:
+            eff["tag_ids"] = d.get("tag_ids")
+        for key in (
+            "cluster_id",
+            "profile_id",
+            "reassignment_protection",
+            "termination_protection",
+            "enabled",
+        ):
+            eff[key] = d.get(key)
+        if eff.get("target_mode") not in TARGET_MODES:
+            errs.append(f"target mode “{eff.get('target_mode')}” isn't one of the choices")
+        if eff.get("target_encryption") not in (None, "none", "aes128", "aes192", "aes256"):
+            errs.append(f"target encryption “{eff['target_encryption']}” isn't one of the choices")
+        if eff.get("target_pid_mapping"):
+            eff["pid_profile_id"] = res.pid_ids.get(eff["target_pid_mapping"])
+            if eff["pid_profile_id"] is None:
+                errs.append(f"PID mapping profile “{eff['target_pid_mapping']}” isn't in ZEN")
+        pid = eff.get("target_scte35_pid")
+        if pid is not None and not SCTE35_PID_MIN <= pid <= SCTE35_PID_MAX:
+            errs.append(f"SCTE-35 PID must be {SCTE35_PID_MIN}–{SCTE35_PID_MAX}")
+
+        # The starting channel: planned on Paths, or already in ZEN.
+        ch_name, cluster = v["channel"], v["cluster"]
+        ch_step: Step | None = None
+        prow = channel_row.get(ch_name)
+        if prow is not None:
+            first = seen["channel"].get(ch_name)
+            if by_row[prow].waits:
+                plan.waits = f"its channel {ch_name} waits (Paths row {prow})"
+                continue
+            if by_row[prow].errors or first is None:
+                errs.append(f"its channel “{ch_name}” has errors on Paths row {prow}")
+            elif first[1].get("cluster") != cluster:
+                errs.append(f"channel “{ch_name}” is on cluster {first[1].get('cluster')}")
+            elif first[2].action == ERROR:
+                errs.append(f"its channel “{ch_name}” has errors on Paths row {first[0]}")
+            else:
+                ch_step = first[2]
+        elif ch_name in channels:
+            have = channels[ch_name]
+            on = res.cluster_names.get(have.get("broadcaster_cluster_id"))
+            if on != cluster:
+                errs.append(f"channel “{ch_name}” is on cluster {on or '?'} in ZEN")
+            else:
+                ch_step = Step("channel", ch_name, UNCHANGED, have.get("id"))
+        else:
+            errs.append(f"channel “{ch_name}” isn't on the Paths sheet or in ZEN")
+        if errs or ch_step is None:
+            continue
+
+        name = v["target"]
+        step_errs: list[str] = []
+        if name in seen_target:
+            tg = Step("target", name)
+            tg.fail(f"target name is also on Paths row {seen_target[name]}")
+        elif name in on_sheet:
+            tg = Step("target", name)
+            tg.fail(f"target name repeats Targets row {on_sheet[name]}")
+        elif name in other_targets:
+            tg = Step("target", name)
+            tg.fail(f"a target with this name exists as a {other_targets[name]} target")
+        else:
+            tg = _plan_target(
+                eff, targets.get(name), ch_step, channels_by_id, res, step_errs, starting=True
+            )
+            if tg.action == CREATE and ch_step.zen_id is None:
+                tg.after = ch_name  # apply creates the channel first
+            if tg.action == CREATE:
+                tg.messages.append(f"starts on {ch_name}")
+        on_sheet.setdefault(name, row.number)
+        if TARGET_MODES[eff["target_mode"]] and tg.action != ERROR:
+            listeners.append(_Listener("target", name, cluster, None, eff["target_port"], tg))
+        plan.steps = [tg]
+        errs.extend(step_errs)
+    # Every target the workbook names, for "in ZEN but not in the workbook".
+    for name, r in on_sheet.items():
+        seen_target.setdefault(name, r)
+    return out
 
 
 def _check_demux(

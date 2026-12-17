@@ -6,6 +6,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.60] - 2026-12-16
+
+### ✨ Added
+- **Targets sheet.** One row per output, such as a slicer's or multiviewer's
+  input: Target name, Cluster, **Starting channel**, mode, host, port,
+  passphrase, stream ID, latency, encryption, access tags, PID mapping and
+  SCTE-35 PID. Blank cells take the cluster's Defaults, as on Paths.
+  - Many targets start on one channel without repeating its source's cells
+    on every row.
+  - The starting channel can be on the Paths sheet or already in ZEN, and
+    must be on the target's cluster. A new channel is created first.
+  - It's only where a **new** target starts. An existing target stays on
+    whatever channel the router has put it on; its other settings are still
+    compared and updated.
+  - Target names must be unique across Paths and Targets. Listener ports are
+    checked across both, per cluster.
+  - **Targets** is its own part on the Apply form, after Paths. A target
+    whose new starting channel isn't in the apply is skipped, with the reason.
+  - The downloaded workbook with ZEN IDs fills each Targets row's ZEN target
+    ID.
+  - Older workbooks without the sheet still read, and target cells on Paths
+    rows still work.
+
+### 🔁 Changed
+- **Export** writes one Paths row per channel (source and channel) and puts
+  every SRT target on the Targets sheet, starting on its current channel.
+  Before, each target was its own Paths row repeating the source.
+
 ## [0.0.59] - 2026-12-16
 
 ### ✨ Added

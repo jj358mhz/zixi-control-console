@@ -421,7 +421,8 @@ class ApplyRun(Base):
     status: Mapped[str] = mapped_column(String(16), default="queued", nullable=False)
     total: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # {"rows": {"<sheet row>": [source_id, channel_id, target_id]}} for the download.
+    # {"rows": {"<Paths row>": [source_id, channel_id, target_id]},
+    #  "targets": {"<Targets row>": target_id}} for the download.
     rows_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False, index=True
@@ -437,6 +438,10 @@ class ApplyRun(Base):
     @property
     def rows(self) -> dict[str, list[int | None]]:
         return json.loads(self.rows_json).get("rows", {}) if self.rows_json else {}
+
+    @property
+    def target_rows(self) -> dict[str, int | None]:
+        return json.loads(self.rows_json).get("targets", {}) if self.rows_json else {}
 
     @property
     def counts(self) -> dict[str, int]:

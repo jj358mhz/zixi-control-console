@@ -3388,3 +3388,9 @@ a.seg__btn {
     padding: 12px 16px 16px;
     background: var(--surface-2);
 }
+
+/* The plan page's Targets table, under the paths. */
+.plan__sheet {
+    margin: 1.5rem 0 0.5rem;
+    font-size: 1.1rem;
+}

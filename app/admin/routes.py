@@ -483,6 +483,7 @@ def workbook_export(account_id: int):
         "zen_account",
         "export",
         f"Exported {account.label} to a workbook: {result.paths} paths, "
+        f"{result.targets} targets, "
         f"{len(result.skipped)} objects not exported",
         target=account.label,
     )
@@ -650,4 +651,7 @@ def workbook_run_download(run_id: int):
         abort(404)
     stem = re.sub(r"\.xlsx$", "", run.upload.filename, flags=re.I)
     stem = re.sub(r"[^\w.\- ]", "_", stem)[:100] or "workbook"
-    return _xlsx(applier.with_ids(_upload_data(run.upload), run.rows), f"{stem}-with-ids.xlsx")
+    return _xlsx(
+        applier.with_ids(_upload_data(run.upload), run.rows, run.target_rows),
+        f"{stem}-with-ids.xlsx",
+    )

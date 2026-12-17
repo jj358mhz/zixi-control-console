@@ -107,19 +107,24 @@ HTMX, SQLite, no build step.
     from another Zixi broadcaster (host, port 2088 unless given, and the
     stream's ID in Source stream ID). A **demux** row takes
     one program of an MPTS source (e.g. an IRD's) by program number, so
-    each program becomes its own source and channel. Cluster-wide
+    each program becomes its own source and channel. The **Targets** sheet
+    holds one row per output (a slicer's or multiviewer's input) with the
+    channel it starts on, from Paths or already in ZEN, so many targets
+    share a channel without repeating its source. An existing target's
+    channel is left to the router. Cluster-wide
     defaults sit on their own sheet, with dropdowns, required columns marked
     and a note on every column. The Clusters and Broadcasters sheets create
     manual and AWS clusters, and broadcasters in manual clusters. ZEN
     launches an AWS cluster's broadcasters, so those are added in ZEN.
     The Tags sheet creates access tags, before anything that uses them.
   - **Download** it empty, as a filled-in example, or as an export of an
-    account (never with passphrases).
+    account (never with passphrases): one Paths row per channel, and its
+    targets on the Targets sheet.
   - **Plan:** upload it to see create, update (old → new), unchanged or
     can't-do for every object, with port clashes and unknown names caught.
     Nothing is sent to ZEN.
   - **Apply:** dry-run or apply the plan, part by part: tick Tags,
-    Clusters, Broadcasters and Paths, so a first pass can create the
+    Clusters, Broadcasters, Paths and Targets, so a first pass can create the
     clusters before the paths are ready. Rows with errors are left out
     rather than stopping the rest. It re-checks ZEN first, then creates
     in dependency order in the background, 4 at a time. It never deletes or clears a field, and a
