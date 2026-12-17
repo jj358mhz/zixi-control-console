@@ -116,9 +116,11 @@ HTMX, SQLite, no build step.
   - **Plan:** upload it to see create, update (old → new), unchanged or
     can't-do for every object, with port clashes and unknown names caught.
     Nothing is sent to ZEN.
-  - **Apply:** dry-run or apply the plan. It re-checks ZEN first, then
-    creates sources, channels and targets in dependency order in the
-    background, 4 at a time. It never deletes or clears a field, and a
+  - **Apply:** dry-run or apply the plan, part by part: tick Tags,
+    Clusters, Broadcasters and Paths, so a first pass can create the
+    clusters before the paths are ready. Rows with errors are left out
+    rather than stopping the rest. It re-checks ZEN first, then creates
+    in dependency order in the background, 4 at a time. It never deletes or clears a field, and a
     failure skips only what depends on it. Re-running is safe, and every
     request is audited with secrets masked. Afterwards you can download the
     workbook with the new ZEN IDs filled in. The ZEN key's role needs

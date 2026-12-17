@@ -3264,7 +3264,7 @@ a.seg__btn {
     align-items: flex-end;
 }
 
-.apply-box__actions form {
+.apply-box__actions > div {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -3274,6 +3274,18 @@ a.seg__btn {
 .apply-box__real .checkbox-row {
     flex-basis: 100%;
     font-size: 13px;
+}
+
+.apply-parts {
+    list-style: none;
+    margin: 0 0 16px;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+}
+
+.apply-parts__part--off {
+    opacity: 0.6;
 }
 
 .workbook__runs {

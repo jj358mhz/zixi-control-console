@@ -248,7 +248,7 @@ def test_apply_creates_cluster_then_broadcaster(admin_client, account, zen):
     d = {**DEFAULTS, "cluster": "MXC-NEW", "tags": "ops", "source_broadcaster": "mxc-bx-1"}
     html = upload(admin_client, account, book([NEW_CLUSTER], [NEW_BX], [path], [d]))
     flat = " ".join(html.split())
-    assert "Clusters, Broadcasters" in flat and "create 1 cluster, 1 broadcaster" in flat
+    assert "· create 1 cluster<" in flat and "· create 1 broadcaster<" in flat
     assert "Waits: cluster MXC-NEW is created by this workbook" in flat
     run = apply(admin_client, html)
     assert run.status == "done" and run.counts == {"created": 2}
@@ -338,3 +338,63 @@ def test_plan_tiles_count_cluster_and_broadcaster_rows(admin_client, account, ze
     assert '<span class="plan__num">0</span> paths' in html
     assert '<span class="plan__num">2</span> rows on Clusters, Broadcasters' in html
     assert '<span class="plan__num">2</span> create' in html
+
+
+BAD_AWS = {
+    "name": "AWS-BAD",
+    "type": "AWS",
+    "region": "us-east-1",
+    "tags": "ops",
+    "dtls": "Dual mode",
+}
+
+
+def _apply_parts(client, html, parts, dry_run=False):
+    from tests.test_apply import form_fields
+
+    data = {**form_fields(html), "parts": list(parts), "dry_run": "1" if dry_run else "0"}
+    return client.post("/admin/workbook/apply", data=data)
+
+
+def test_a_part_applies_without_the_rows_with_errors(admin_client, account, zen):
+    """A cluster row with errors no longer stops the rest: Clusters can be applied alone."""
+    html = upload(admin_client, account, book([NEW_CLUSTER, BAD_AWS], [NEW_BX]))
+    flat = " ".join(html.split())
+    assert "Apply to ZEN Master" in flat and "1 row with errors left out" in flat
+    assert 'value="Clusters" checked' in flat and 'value="Broadcasters" checked' in flat
+    resp = _apply_parts(admin_client, html, ["Clusters"])
+    assert resp.status_code == 302
+    assert [p for p, _ in posts(zen)] == ["/clusters/manual"]  # not AWS-BAD, no broadcaster
+
+
+def test_a_part_without_what_it_needs_is_skipped_with_the_reason(admin_client, account, zen):
+    from app.models import ApplyRun
+
+    html = upload(admin_client, account, book([NEW_CLUSTER], [NEW_BX]))
+    resp = _apply_parts(admin_client, html, ["Broadcasters"])
+    run = db.session.get(ApplyRun, int(resp.headers["Location"].rstrip("/").split("/")[-1]))
+    assert posts(zen) == []
+    (item,) = run.items
+    assert item.outcome == "skipped" and "cluster MXC-NEW isn't in this apply" in item.message
+
+
+def test_a_blocked_part_cant_be_ticked_or_applied(admin_client, account, zen):
+    dupe = [DEFAULTS, DEFAULTS]  # a second Defaults row for one cluster stops Paths
+    html = upload(admin_client, account, book([NEW_CLUSTER], paths=[], defaults=dupe))
+    flat = " ".join(html.split())
+    assert 'value="Clusters" checked' in flat
+    resp = _apply_parts(admin_client, html, ["Clusters", "Paths"])
+    assert resp.status_code == 200 and "applied until its problems are fixed" in resp.get_data(
+        as_text=True
+    )
+    assert posts(zen) == []
+    resp = _apply_parts(admin_client, html, [])
+    assert "Tick at least one part" in resp.get_data(as_text=True) and posts(zen) == []
+
+
+def test_rows_with_errors_count_as_errors_and_say_why():
+    p = plan(book([NEW_CLUSTER, BAD_AWS], [{**NEW_BX, "name": "bx-aws", "cluster": "AWS-BAD"}]))
+    assert p.counts()["cluster"] == {**p.counts()["cluster"], "create": 1, "error": 1}
+    by = infra(p)
+    assert by["bx-aws"].errors == ["cluster “AWS-BAD” has errors on the Clusters sheet"]
+    assert [x["name"] for x in p.parts() if x["ready"]] == ["Clusters"]

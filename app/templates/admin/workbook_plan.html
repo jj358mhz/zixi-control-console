@@ -3,8 +3,6 @@
 {% set words = {'create': 'Create', 'update': 'Update', 'unchanged': 'Unchanged', 'error': 'Can’t do', 'waits': 'Waits'} %}
 {% set sheets = plan.infra|map(attribute='sheet')|list %}
 {% set kinds = (['tag'] if 'Tags' in sheets else []) + (['cluster', 'broadcaster'] if 'Clusters' in sheets or 'Broadcasters' in sheets else []) + ['source', 'channel', 'target'] %}
-{% set todo = namespace(n=0, parts=[]) %}
-{% for k in kinds %}{% set todo.n = todo.n + counts[k]['create'] + counts[k]['update'] %}{% if counts[k]['create'] %}{% set todo.parts = todo.parts + [counts[k]['create'] ~ ' ' ~ k ~ ('' if counts[k]['create'] == 1 else 's')] %}{% endif %}{% endfor %}
 
 {% macro step_cell(s) -%}
 <td class="plan__step plan__step--{{ s.action }}">
@@ -50,37 +48,53 @@
     </table>
 </div>
 
-{% if upload and todo.n %}
+{% if upload %}
 <section class="card apply-box">
     <h2>Apply</h2>
-    <p>Creates and updates in <strong>{{ account.label }}</strong>, in order: {% if 'Tags' in sheets %}tags, then {% endif %}{% if plan.infra %}clusters, then broadcasters,
-        then {% endif %}sources, then channels, then targets, a few at a time. Nothing is deleted and no field is cleared. Just before it starts, ZEN Master is read again;
-        if anything changed since this plan, it stops and shows the new plan instead.</p>
-    <div class="apply-box__actions">
-        <form method="post" action="{{ url_for('admin.workbook_apply') }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="hidden" name="upload_id" value="{{ upload.id }}">
-            <input type="hidden" name="fingerprint" value="{{ fingerprint }}">
-            <input type="hidden" name="dry_run" value="1">
-            <button type="submit" class="button">Dry run</button>
-            <span class="muted">Goes through it all and logs it; sends nothing.</span>
-        </form>
-        <form method="post" action="{{ url_for('admin.workbook_apply') }}" class="apply-box__real">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="hidden" name="upload_id" value="{{ upload.id }}">
-            <input type="hidden" name="fingerprint" value="{{ fingerprint }}">
-            <input type="hidden" name="dry_run" value="0">
-            <label class="checkbox-row"><input type="checkbox" required>
-                I've reviewed this plan:{% if todo.parts %} create {{ todo.parts|join(', ') }}{% endif %}{% set u = namespace(n=0) %}{% for k in kinds %}{% set u.n = u.n + counts[k]['update'] %}{% endfor %}{% if u.n %}{{ ',' if todo.parts }} update {{ u.n }}{% endif %}
-                in {{ account.label }}.</label>
-            <button type="submit" class="button button--primary">Apply to ZEN Master</button>
-        </form>
-    </div>
+    <p>Tick the parts to apply to <strong>{{ account.label }}</strong>. They run in order: tags, clusters, broadcasters,
+        then each path's source, channel and target, a few at a time. Rows with errors are left out, and so is
+        anything that needs a new cluster or tag from a part you didn't tick. Nothing is deleted and no field is
+        cleared. Just before it starts, ZEN Master is read again; if anything changed since this plan, it stops
+        and shows the new plan instead.</p>
+    <form method="post" action="{{ url_for('admin.workbook_apply') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="upload_id" value="{{ upload.id }}">
+        <input type="hidden" name="fingerprint" value="{{ fingerprint }}">
+        <ul class="apply-parts">
+        {% for part in parts %}
+            <li class="apply-parts__part{{ '' if part.ready else ' apply-parts__part--off' }}">
+                <label class="checkbox-row">
+                    <input type="checkbox" name="parts" value="{{ part.name }}"
+                           {% if part.name in chosen and part.ready %}checked{% endif %}{% if not part.ready %} disabled{% endif %}>
+                    <strong>{{ part.name }}</strong>
+                    <span class="muted">·
+                    {%- if part.todo %} {% for action, kind, n in part.todo %}{% if loop.first or loop.previtem[0] != action %}{{ action }} {% endif %}{{ n }} {{ kind }}{{ '' if n == 1 else 's' }}{{ ', ' if not loop.last }}{% endfor %}
+                    {%- else %} nothing to do{% endif %}
+                    {%- if part.errors %} · {{ part.errors }} row{{ '' if part.errors == 1 else 's' }} with errors left out{% endif %}
+                    {%- if part.waits %} · {{ part.waits }} wait{{ 's' if part.waits == 1 else '' }} for a new cluster or broadcaster{% endif %}</span>
+                </label>
+                {% for b in part.blocked %}<div class="plan__error">{{ b }}</div>{% endfor %}
+            </li>
+        {% endfor %}
+        </ul>
+        <div class="apply-box__actions">
+            <div>
+                <button type="submit" class="button" name="dry_run" value="1" formnovalidate>Dry run</button>
+                <span class="muted">Goes through the ticked parts and logs it; sends nothing.</span>
+            </div>
+            <div class="apply-box__real">
+                <label class="checkbox-row"><input type="checkbox" required>
+                    I've reviewed this plan and the parts ticked above, for {{ account.label }}.</label>
+                <button type="submit" class="button button--primary" name="dry_run" value="0">Apply to ZEN Master</button>
+            </div>
+        </div>
+    </form>
 </section>
-{% elif upload %}
+{% elif plan.ok %}
 <section class="card apply-box"><p class="muted">Everything in the workbook already matches ZEN Master: nothing to apply.</p></section>
-{% elif plan.paths and not plan.ok %}
-<p class="muted">Apply is offered once the plan has no errors.</p>
+{% elif plan.paths or plan.infra %}
+<section class="card apply-box"><p class="muted">Nothing can be applied yet: every part either matches ZEN Master
+    already, has only rows with errors, or is stopped by a problem listed below.</p></section>
 {% endif %}
 
 {% if counts['tag']['create'] %}

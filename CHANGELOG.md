@@ -16,7 +16,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default on a new cluster and changes nothing on an existing one. Export
   fills the column, and older workbooks without it read as before.
 
+- **Apply part by part.** The plan page lists the workbook's parts (Tags,
+  Clusters, Broadcasters, Paths), each with what it would create or update,
+  and Apply runs only the ones ticked. Until now Apply was offered only when
+  the whole plan had no errors.
+  - A part can be applied while other parts, or some of its own rows, have
+    errors: rows with errors are left out and counted on the page.
+  - A part is greyed out when it has nothing to do, or when a problem
+    stops it (a missing sheet or column, or a second Defaults row for a
+    cluster). Problems with the whole workbook still stop every part.
+  - Anything that needs a new cluster or tag from a part that isn't ticked
+    is skipped with "its cluster … isn't in this apply".
+
 ### 🐛 Fixed
+- **Plan counts** showed a cluster or broadcaster row with errors as a
+  create. It now counts as can't-do.
+- A broadcaster whose cluster row has errors said the cluster "isn't in
+  ZEN or on the Clusters sheet". It now says the cluster has errors on the
+  Clusters sheet.
 - **Require elastic IP: Yes** on a new AWS cluster was sent to ZEN as
   `false`. Yes/No cells are read as true/false, and the planner compared
   them with the text "Yes".

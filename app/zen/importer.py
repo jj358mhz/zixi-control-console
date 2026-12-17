@@ -60,6 +60,29 @@ class WorkbookError(ValueError):
 # ---- reading ---------------------------------------------------------------------
 
 
+class Problem(str):
+    """A plan-level problem, with the part of the workbook it stops (None: all of it).
+
+    Parts are the sheets Apply can take one at a time: Tags, Clusters, Broadcasters,
+    Paths. A broken Defaults row stops nothing itself (part "Defaults"): every path
+    on its cluster is an error row already.
+    """
+
+    part: str | None
+
+    def __new__(cls, text: str, part: str | None = None) -> Problem:
+        obj = super().__new__(cls, text)
+        obj.part = part
+        return obj
+
+
+PARTS = ("Tags", "Clusters", "Broadcasters", "Paths")
+
+
+def _sheet_part(sheet: str) -> str:
+    return "Paths" if sheet == "Defaults" else sheet
+
+
 @dataclass
 class Row:
     sheet: str
@@ -179,7 +202,12 @@ def read_workbook(data: bytes) -> Parsed:
         actual = names.get(sheet.lower())
         if actual is None:
             if sheet not in OPTIONAL_SHEETS:
-                problems.append(f"No “{sheet}” sheet. Start from the console's template.")
+                problems.append(
+                    Problem(
+                        f"No “{sheet}” sheet. Start from the console's template.",
+                        _sheet_part(sheet),
+                    )
+                )
             rows[sheet] = []
             continue
         cols = SHEETS[sheet]
@@ -187,7 +215,9 @@ def read_workbook(data: bytes) -> Parsed:
         fgrid = list(formulas[actual].iter_rows(values_only=True))
         index, missing = _header_map(grid, cols)
         if missing:
-            problems.append(f"{sheet}: no column named {', '.join(missing)}.")
+            problems.append(
+                Problem(f"{sheet}: no column named {', '.join(missing)}.", _sheet_part(sheet))
+            )
             rows[sheet] = []
             continue
         # Row 2 holds notes in the console's template; a sheet without them starts on row 2.
@@ -225,11 +255,16 @@ def read_workbook(data: bytes) -> Parsed:
                 out.append(Row(sheet, r + 1, vals, cell_problems))
         if unsaved:
             problems.append(
-                f"{sheet}: {unsaved} formula cells have no saved value. Open the workbook "
-                "in Excel, let it calculate, save, and upload it again."
+                Problem(
+                    f"{sheet}: {unsaved} formula cells have no saved value. Open the workbook "
+                    "in Excel, let it calculate, save, and upload it again.",
+                    _sheet_part(sheet),
+                )
             )
         if sheet == "Paths" and len(out) > MAX_PATHS:
-            problems.append(f"Paths: {len(out)} rows; at most {MAX_PATHS} can be planned.")
+            problems.append(
+                Problem(f"Paths: {len(out)} rows; at most {MAX_PATHS} can be planned.", "Paths")
+            )
             out = out[:MAX_PATHS]
         rows[sheet] = out
     values.close()
@@ -366,7 +401,7 @@ class Plan:
         for p in [*self.infra, *self.paths]:
             for s in p.steps:
                 if s.shared_with is None:
-                    out[s.kind][s.action] += 1
+                    out[s.kind][ERROR if p.errors else s.action] += 1
         return out
 
     def path_counts(self) -> dict[str, int]:
@@ -389,6 +424,66 @@ class Plan:
     @property
     def waiting(self) -> int:
         return sum(1 for p in self.paths if p.action == WAITS)
+
+    def rows_of(self, part: str) -> list[PathPlan]:
+        return self.paths if part == "Paths" else [p for p in self.infra if p.sheet == part]
+
+    def blocking(self, part: str) -> list[str]:
+        """Problems that stop `part` being applied: its own and the whole workbook's."""
+        return [p for p in self.problems if getattr(p, "part", None) in (None, part)]
+
+    def parts(self) -> list[dict[str, Any]]:
+        """Each part with rows: what applying it would do, its error rows, and whether
+        it can be applied (nothing blocks it and it has something to do)."""
+        out = []
+        for part in PARTS:
+            rows = self.rows_of(part)
+            if not rows:
+                continue
+            tally: dict[tuple[str, str], int] = {}
+            for p in rows:
+                if p.errors or p.action == WAITS:
+                    continue
+                for s in p.steps:
+                    if s.shared_with is None and s.action in (CREATE, UPDATE):
+                        tally[(s.action, s.kind)] = tally.get((s.action, s.kind), 0) + 1
+            # (action, kind, count): create before update, kinds in apply order.
+            todo = [
+                (a, k, tally[(a, k)]) for a in (CREATE, UPDATE) for k in KINDS if (a, k) in tally
+            ]
+            blocked = self.blocking(part)
+            out.append(
+                {
+                    "name": part,
+                    "rows": len(rows),
+                    "todo": todo,
+                    "errors": sum(1 for p in rows if p.action == ERROR),
+                    "waits": sum(1 for p in rows if p.action == WAITS),
+                    "blocked": blocked,
+                    "ready": bool(todo) and not blocked,
+                }
+            )
+        return out
+
+    def select(self, parts: set[str] | list[str]) -> Plan:
+        """Only the rows of `parts` that have no errors, for Apply. Raises ValueError
+        if a chosen part is blocked. What the rows left out depend on (a new cluster
+        or tag in a part not chosen) is skipped at apply, with the reason."""
+        chosen = [p for p in PARTS if p in set(parts)]
+        if not chosen:
+            raise ValueError("Tick at least one part to apply.")
+        for part in chosen:
+            if self.blocking(part):
+                raise ValueError(f"{part} can't be applied until its problems are fixed.")
+        keep = [p for part in chosen for p in self.rows_of(part) if p.action != ERROR]
+        return Plan(
+            self.account,
+            paths=[p for p in keep if p.sheet == "Paths"],
+            problems=[],
+            not_in_sheet=self.not_in_sheet,
+            infra=[p for p in keep if p.sheet != "Paths"],
+            new_tags=self.new_tags,
+        )
 
 
 def _by_name(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -483,10 +578,12 @@ def _plan_defaults(
         name = v.get("cluster")
         if not name:
             if v:
-                problems.append(f"{row.where()}: no cluster named.")
+                problems.append(Problem(f"{row.where()}: no cluster named.", "Paths"))
             continue
         if name in out:
-            problems.append(f"{row.where()}: cluster “{name}” already has a Defaults row.")
+            problems.append(
+                Problem(f"{row.where()}: cluster “{name}” already has a Defaults row.", "Paths")
+            )
             continue
         for c in SHEETS["Defaults"]:
             if c.required and v.get(c.key) is None:
@@ -518,7 +615,9 @@ def _plan_defaults(
         if v.get("target_encryption") not in (None, "none", "aes128", "aes192", "aes256"):
             errs.append(f"target encryption “{v['target_encryption']}” isn't one of the choices")
         if errs:
-            problems.append(f"{row.where()} ({name}): " + "; ".join(errs) + ".")
+            problems.append(
+                Problem(f"{row.where()} ({name}): " + "; ".join(errs) + ".", "Defaults")
+            )
             d["broken"] = True
         out[name] = d
     return out
@@ -1101,7 +1200,7 @@ def _plan_tags(parsed: Parsed, zen: ZenState, res: _Resolver, problems: list[str
         name = v.get("name")
         if not name:
             if v:
-                problems.append(f"{row.where()}: no tag name.")
+                problems.append(Problem(f"{row.where()}: no tag name.", "Tags"))
             continue
         name = str(name)
         plan = PathPlan(name, row.number, "—", errors=errs, sheet="Tags")
@@ -1152,6 +1251,7 @@ def _plan_infra(parsed: Parsed, zen: ZenState, res: _Resolver, problems: list[st
     bxs = _by_name(zen.broadcasters)
     prefixes = {str(c.get("dns_prefix") or "").lower() for c in zen.clusters} - {""}
     new_clusters: dict[str, Step] = {}
+    on_sheet: set[str] = set()  # every cluster named on the Clusters sheet
     new_bx: set[str] = set()
     remote = _ids_by_name(zen.remote_access)
 
@@ -1160,10 +1260,11 @@ def _plan_infra(parsed: Parsed, zen: ZenState, res: _Resolver, problems: list[st
         name = v.get("name")
         if not name:
             if v:
-                problems.append(f"{row.where()}: no cluster name.")
+                problems.append(Problem(f"{row.where()}: no cluster name.", "Clusters"))
             continue
         plan = PathPlan(str(name), row.number, str(name), errors=errs, sheet="Clusters")
         plans.append(plan)
+        on_sheet.add(str(name))
         kind = v.get("type")
         step = Step("cluster", str(name))
         current = clusters.get(name)
@@ -1264,7 +1365,7 @@ def _plan_infra(parsed: Parsed, zen: ZenState, res: _Resolver, problems: list[st
         name = v.get("name")
         if not name:
             if v:
-                problems.append(f"{row.where()}: no broadcaster name.")
+                problems.append(Problem(f"{row.where()}: no broadcaster name.", "Broadcasters"))
             continue
         plan = PathPlan(
             str(name), row.number, str(v.get("cluster") or "—"), errors=errs, sheet="Broadcasters"
@@ -1274,7 +1375,11 @@ def _plan_infra(parsed: Parsed, zen: ZenState, res: _Resolver, problems: list[st
         cluster = v.get("cluster")
         cluster_id = res.cluster_ids.get(cluster)
         if cluster_id is None and cluster not in new_clusters:
-            errs.append(f"cluster “{cluster}” isn't in ZEN or on the Clusters sheet")
+            errs.append(
+                f"cluster “{cluster}” has errors on the Clusters sheet"
+                if cluster in on_sheet
+                else f"cluster “{cluster}” isn't in ZEN or on the Clusters sheet"
+            )
             continue
         # ZEN launches a cloud cluster's broadcasters itself (EC2 instances and
         # the like, billed to the cloud account): never from a workbook row.
