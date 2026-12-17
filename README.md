@@ -103,7 +103,9 @@ HTMX, SQLite, no build step.
   - **The format:** an Excel template where each row is a full path (source
     → pass-through channel → SRT target), a source and its channel, or a
     source alone. Sources can be SRT (Listener or Caller), UDP or RTP, with
-    multicast, input NIC, FEC and PID mapping columns. A **demux** row takes
+    multicast, input NIC, FEC and PID mapping columns, or a **Zixi pull**
+    from another Zixi broadcaster (host, port 2088 unless given, and the
+    stream's ID in Source stream ID). A **demux** row takes
     one program of an MPTS source (e.g. an IRD's) by program number, so
     each program becomes its own source and channel. Cluster-wide
     defaults sit on their own sheet, with dropdowns, required columns marked

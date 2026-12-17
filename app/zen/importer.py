@@ -31,6 +31,8 @@ from app.zen.workbook import (
     SOURCE_BROADCASTER_CHOICES,
     SOURCE_MODES,
     TARGET_MODES,
+    ZIXI_DEFAULT_PORT,
+    ZIXI_PULL,
     Column,
     source_family,
 )
@@ -640,12 +642,26 @@ def _ip(value: Any) -> ipaddress.IPv4Address | None:
         return None
 
 
+def _family_label(family: str | None, current: dict) -> str:
+    """How a source family reads in a sentence: SRT, UDP, Zixi pull, or ZEN's own type."""
+    if family == ZIXI_PULL:
+        return "Zixi pull"
+    return family.upper() if family else str(current.get("type") or "different")
+
+
 def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str]) -> Step:
     step = Step("source", eff["source"])
     mode = SOURCE_MODES.get(eff.get("source_mode"))
     ip = mode in IP_MODES
+    zixi = mode == ZIXI_PULL
     listening = mode in LISTENING_MODES
-    label = {"push": "a Listener", "pull": "a Caller", "udp": "a UDP", "rtp": "an RTP"}[mode]
+    label = {
+        "push": "a Listener",
+        "pull": "a Caller",
+        "udp": "a UDP",
+        "rtp": "an RTP",
+        ZIXI_PULL: "a Zixi pull",
+    }[mode]
     bx = eff.get("source_broadcaster")
     bx_id = res.broadcaster(bx, eff.get("cluster_id"), errs) if bx else None
     if listening and bx_id is not None and bx_id < 0:
@@ -654,10 +670,14 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
         errs.append(f"{label} source needs a broadcaster")
     if not listening and bx is None:
         bx_id = -1  # Prefer primary
-    if mode == "pull" and not eff.get("source_host"):
-        errs.append("a Caller source needs Source remote host")
+    if mode in ("pull", ZIXI_PULL) and not eff.get("source_host"):
+        errs.append(f"{label} source needs Source remote host")
+    if zixi and not eff.get("source_stream"):
+        errs.append("a Zixi pull source needs Source stream ID")
+    if not zixi and eff.get("source_stream"):
+        errs.append("Source stream ID is for Zixi pull sources")
     if not ip and eff.get("source_latency") is None:
-        errs.append("an SRT source needs Source latency")
+        errs.append(f"{'a Zixi pull' if zixi else 'an SRT'} source needs Source latency")
     if ip and eff.get("source_passphrase"):
         errs.append(f"{label} source has no passphrase; clear Source passphrase")
     group = eff.get("source_multicast")
@@ -681,7 +701,7 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
     mbps = eff.get("source_max_bitrate")
     body: dict[str, Any] = {
         "name": eff["source"],
-        "protocol": mode if ip else "srt",
+        "protocol": mode if ip or zixi else "srt",
         "broadcaster_cluster_id": eff.get("cluster_id"),
         "target_broadcaster_id": bx_id,
         "max_bitrate": int(round(mbps * 1_000_000)) if mbps is not None else None,
@@ -693,6 +713,13 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
             body["multicast_address"] = str(group).strip()
         if mode == "rtp" and eff.get("source_fec") is not None:
             body["use_fec"] = eff["source_fec"]
+    elif zixi:
+        # POST /sources/broadcasterPull has no max_bitrate.
+        del body["max_bitrate"]
+        body["latency"] = eff.get("source_latency")
+        body["remote_host"] = eff.get("source_host")
+        body["remote_port"] = eff.get("source_port") or ZIXI_DEFAULT_PORT
+        body["input_id"] = eff.get("source_stream")
     else:
         body["srt_mode"] = mode
         body["latency"] = eff.get("source_latency")
@@ -717,13 +744,13 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
     step.zen_id = current.get("id")
     step.action = UPDATE
     family = source_family(current)
-    wanted = mode if ip else "srt"
+    wanted = mode if ip or zixi else "srt"
     if family != wanted:
-        have = family.upper() if family else str(current.get("type") or "different")
+        have = _family_label(family, current)
         article = "an" if have[:1] in "AEIOSaeiou" else "a"  # an SRT, a UDP, a file
         step.fail(
             f"a source with this name exists in ZEN as {article} {have} source, not "
-            f"{wanted.upper()}; use another name, or remove the old source first"
+            f"{_family_label(wanted, current)}; use another name, or remove the old source first"
         )
         return step
     cl = res.cluster_names
@@ -734,7 +761,7 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
         body["broadcaster_cluster_id"],
         lambda i: cl.get(i, f"#{i}"),
     )
-    if not ip and current.get("srt_mode") != body["srt_mode"]:
+    if "srt_mode" in body and current.get("srt_mode") != body["srt_mode"]:
         _cmp(
             step,
             "SRT mode",
@@ -760,7 +787,7 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
         step,
         "Max bitrate (Mb/s)",
         current.get("max_bitrate"),
-        body["max_bitrate"],
+        body.get("max_bitrate"),
         lambda b: f"{b / 1e6:g}",
     )
     if "listening_port" in body:
@@ -768,6 +795,8 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
     else:
         _cmp(step, "Remote host", current.get("remote_host"), body["remote_host"])
         _cmp(step, "Remote port", current.get("remote_port"), body["remote_port"])
+    if "input_id" in body:
+        _cmp(step, "Stream ID", current.get("input_id"), body["input_id"])
     _cmp(
         step,
         "Multicast group",
@@ -814,6 +843,7 @@ _NOT_FOR_DEMUX = (
     "source_nic",
     "source_fec",
     "source_pid_mapping",
+    "source_stream",
 )
 DEMUX_PROGRAM_MAX = 65535
 
@@ -856,7 +886,7 @@ def _plan_demux_source(
     step.action = UPDATE
     family = source_family(current)
     if family != "demux":
-        have = family.upper() if family else str(current.get("type") or "different")
+        have = _family_label(family, current)
         article = "an" if have[:1] in "AEIOSaeiou" else "a"  # an SRT, a UDP
         step.fail(
             f"a source with this name exists in ZEN as {article} {have} source, not a demux "
@@ -898,7 +928,7 @@ def _plan_demux_source(
         step,
         "Max bitrate (Mb/s)",
         current.get("max_bitrate"),
-        body["max_bitrate"],
+        body.get("max_bitrate"),
         lambda b: f"{b / 1e6:g}",
     )
     if body["resource_tag_ids"] is not None and set(body["resource_tag_ids"]) != _tag_ids(current):
@@ -1122,6 +1152,7 @@ _SHARED_KEYS = {
         "source_pid_mapping",
         "source_demux",
         "source_program",
+        "source_stream",
         "tags",
     ],
     "channel": ["cluster", "source", "channel_broadcaster", "tags"],
@@ -1509,8 +1540,12 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
         errs = plan.errors
         errs.extend(row.problems)
         is_demux = v.get("source_demux") is not None or v.get("source_program") is not None
+        # A Zixi pull's port defaults to the broadcaster's own (2088).
+        zixi_row = SOURCE_MODES.get(v.get("source_mode")) == ZIXI_PULL
         for c in SHEETS["Paths"]:
-            if c.required and v.get(c.key) is None and not (is_demux and c.key in _NOT_FOR_DEMUX):
+            if c.required and v.get(c.key) is None:
+                if (is_demux and c.key in _NOT_FOR_DEMUX) or (zixi_row and c.key == "source_port"):
+                    continue
                 errs.append(f"{c.header} is required")
         # A row is a source, a source and its channel, or a whole path.
         has_channel = v.get("channel") is not None

@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.59] - 2026-12-16
+
+### ✨ Added
+- **Zixi pull sources in the workbook.** A new Source SRT mode, "Zixi pull
+  (Zixi pulls)", creates a source that pulls a stream from another Zixi
+  broadcaster (`POST /sources/broadcasterPull`), such as a provider's.
+  - Source remote host is the broadcaster to pull from (ZEN takes up to three,
+    comma-separated); Source port defaults to 2088; Source passphrase is the
+    stream's password; latency comes from the row or the cluster's Defaults.
+  - A new optional **Source stream ID** column names the stream on that
+    broadcaster. The plan needs it on a Zixi pull row and refuses it on any
+    other row.
+  - Plan compares an existing Zixi pull source (host, port, stream ID,
+    latency…) and export writes it back, so re-applying finds it unchanged.
+  - Older workbooks still read. Their Lists sheet lacks the new mode, so type
+    it in, or download a fresh template.
+
 ## [0.0.58] - 2026-12-16
 
 ### ✨ Added
