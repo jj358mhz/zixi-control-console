@@ -118,6 +118,12 @@ A docs-only PR can skip the version bump and ride along in the next release's no
 - **A role has exactly one tag** (`resource_tag_id`), and sees only objects
   carrying it. A workbook's new tags get negative placeholder ids at plan
   (`Plan.new_tags`); `apply._body` swaps in the real ids.
+- **Tags need an administrator key.** A role-limited key's `GET /tags` lists
+  only its role's tag, and `POST /tags` is refused (HTTP 500 `Unauthorized`)
+  even with Write on Tags in the role (found live). So each account can hold
+  an optional **admin key** (Administrator, not Read only), used only by
+  workbook export, plan and apply (`client_for(account, admin=True)`,
+  `sync.workbook_key`).
 - **The events log needs an administrator key.** A role-limited key gets `[]`
   from `GET /events`, filtered or not, and no role permission changes that
   (Zixi confirmed). Each account can hold a second **events key** (Read only +

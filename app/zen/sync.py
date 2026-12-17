@@ -28,9 +28,18 @@ from app.zen.client import ZenAPIError, ZenClient
 from app.zen.status import live_numbers
 
 
-def client_for(account: ZenAccount, *, events: bool = False) -> ZenClient:
-    """A client for the account. `events=True`: with its events key, if it has one."""
+def workbook_key(account: ZenAccount) -> str:
+    """The encrypted key workbook plan and apply use: the admin key, if the account
+    has one, else the main key."""
+    return account.admin_key_encrypted or account.api_key_encrypted
+
+
+def client_for(account: ZenAccount, *, events: bool = False, admin: bool = False) -> ZenClient:
+    """A client for the account. `events=True`: with its events key, if it has one.
+    `admin=True`: with its admin key, if it has one (workbook plan and apply only)."""
     key = account.events_key_encrypted if events and account.events_key_encrypted else None
+    if admin:
+        key = workbook_key(account)
     return ZenClient(
         account.api_base,
         decrypt(key or account.api_key_encrypted),

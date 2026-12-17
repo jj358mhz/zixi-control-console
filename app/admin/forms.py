@@ -53,6 +53,19 @@ class ZenAccountForm(FlaskForm):
         "Events key expires on", validators=[Optional()], description="Its Expiration Date."
     )
     remove_events_key = BooleanField("Remove the events key")
+    admin_key = PasswordField(
+        "Admin key",
+        validators=[Optional(), Length(max=500)],
+        description="Optional. Used only to plan and apply workbooks. A role-limited key sees "
+        "only its role's tag, so it can't find or create the other access tags a workbook "
+        "uses; ZEN Master lets only administrator keys do that. Create a key with "
+        "Administrator ticked and Read only unticked. Blank: unchanged.",
+        render_kw={"autocomplete": "off"},
+    )
+    admin_key_expires_on = DateField(
+        "Admin key expires on", validators=[Optional()], description="Its Expiration Date."
+    )
+    remove_admin_key = BooleanField("Remove the admin key")
     submit = SubmitField("Save")
 
 

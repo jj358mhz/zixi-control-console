@@ -6,6 +6,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.58] - 2026-12-16
+
+### ✨ Added
+- **Admin key for workbooks.** Each ZEN account can hold an optional third
+  key, an administrator key with write access, used only to export, plan and
+  apply workbooks. Sync, the router and every other page keep the main key.
+  - Why: on a live ZEN Master, a role-limited key lists only its role's own
+    tag, and creating a tag is refused ("Unauthorized") even with Write on
+    Tags in the role. So a workbook using any other tag planned that tag as
+    new, failed to create it, and skipped every row using it.
+  - Set, test, show (masked, with its expiry) and remove it under ZEN
+    Accounts, like the events key.
+  - The plan page says which key it read ZEN with. When the Tags part has
+    creates and the account has no admin key, it warns that ZEN will refuse
+    them and links to the account's Edit page.
+
 ## [0.0.57] - 2026-12-16
 
 ### ✨ Added

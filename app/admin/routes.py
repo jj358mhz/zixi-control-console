@@ -84,6 +84,9 @@ def list_accounts():
     event_previews = {
         a.id: mask(decrypt(a.events_key_encrypted)) for a in accounts if a.events_key_encrypted
     }
+    admin_previews = {
+        a.id: mask(decrypt(a.admin_key_encrypted)) for a in accounts if a.admin_key_encrypted
+    }
     active = {
         a.id: {
             k: sum(1 for o in a.objects if o.is_active and o.kind == k)
@@ -96,6 +99,7 @@ def list_accounts():
         accounts=accounts,
         previews=previews,
         event_previews=event_previews,
+        admin_previews=admin_previews,
         active=active,
     )
 
@@ -122,6 +126,10 @@ def new_account():
                     encrypt(form.events_key.data.strip()) if form.events_key.data else None
                 ),
                 events_key_expires_on=form.events_key_expires_on.data,
+                admin_key_encrypted=(
+                    encrypt(form.admin_key.data.strip()) if form.admin_key.data else None
+                ),
+                admin_key_expires_on=form.admin_key_expires_on.data,
             )
             db.session.add(account)
             record("zen_account", "create", f"Added ZEN account {label}", label)
@@ -170,6 +178,19 @@ def edit_account(account_id: int):
             ):
                 changed.append("events key expiry")
                 account.events_key_expires_on = form.events_key_expires_on.data
+            if form.remove_admin_key.data and account.admin_key_encrypted:
+                changed.append("admin key removed")
+                account.admin_key_encrypted = None
+                account.admin_key_expires_on = None
+            elif form.admin_key.data:
+                changed.append("admin key")
+                account.admin_key_encrypted = encrypt(form.admin_key.data.strip())
+            if (
+                not form.remove_admin_key.data
+                and form.admin_key_expires_on.data != account.admin_key_expires_on
+            ):
+                changed.append("admin key expiry")
+                account.admin_key_expires_on = form.admin_key_expires_on.data
             record(
                 "zen_account",
                 "update",
@@ -192,6 +213,13 @@ def test_account(account_id: int):
         flash(f"{account.label}: ZEN Master refused the key — {e}", "error")
     else:
         flash(f"{account.label}: connected to ZEN Master.", "success")
+    if account.admin_key_encrypted:
+        try:
+            client_for(account, admin=True).ping()
+        except ZenAPIError as e:
+            flash(f"{account.label}: ZEN Master refused the admin key — {e}", "error")
+        else:
+            flash(f"{account.label}: admin key works.", "success")
     if account.events_key_encrypted:
         from datetime import UTC, datetime, timedelta
 
@@ -447,7 +475,7 @@ def workbook_example():
 def workbook_export(account_id: int):
     account = _account_or_404(account_id)
     try:
-        data, result = workbook.export_account(client_for(account), account.label)
+        data, result = workbook.export_account(client_for(account, admin=True), account.label)
     except ZenAPIError as e:
         flash(f"Export of {account.label} failed: {e}", "error")
         return redirect(url_for("admin.workbook_page"))
@@ -480,7 +508,7 @@ def workbook_plan():
         flash(f"{upload.filename}: {e}", "error")
         return redirect(url_for("admin.workbook_page"))
     try:
-        zen = importer.read_zen(client_for(account))
+        zen = importer.read_zen(client_for(account, admin=True))
     except ZenAPIError as e:
         flash(f"Couldn't read {account.label} from ZEN Master: {e}", "error")
         return redirect(url_for("admin.workbook_page"))
@@ -558,7 +586,7 @@ def workbook_apply():
     dry_run = request.form.get("dry_run") == "1"
     try:
         parsed = importer.read_workbook(_upload_data(row))
-        zen = importer.read_zen(client_for(account))
+        zen = importer.read_zen(client_for(account, admin=True))
     except (importer.WorkbookError, ZenAPIError) as e:
         flash(f"Couldn't apply {row.filename}: {e}", "error")
         return redirect(url_for("admin.workbook_page"))

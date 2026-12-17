@@ -99,6 +99,11 @@ class ZenAccount(Base):
     # while the main key stays limited by its role. None: use the main key.
     events_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     events_key_expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # A third key, Administrator with write, used only by workbook plan and apply.
+    # A role-limited key sees only its role's tag, so it can't find or create the
+    # other access tags a workbook uses. None: workbooks use the main key.
+    admin_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    admin_key_expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -129,6 +134,16 @@ class ZenAccount(Base):
     @property
     def events_key_expiry_state(self) -> str | None:
         return _expiry_state(self.events_key_days_left)
+
+    @property
+    def admin_key_days_left(self) -> int | None:
+        if self.admin_key_expires_on is None:
+            return None
+        return (self.admin_key_expires_on - datetime.now(UTC).date()).days
+
+    @property
+    def admin_key_expiry_state(self) -> str | None:
+        return _expiry_state(self.admin_key_days_left)
 
     def __repr__(self) -> str:
         return f"<ZenAccount {self.label}>"
