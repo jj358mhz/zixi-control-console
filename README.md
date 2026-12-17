@@ -124,8 +124,11 @@ HTMX, SQLite, no build step.
     failure skips only what depends on it. Re-running is safe, and every
     request is audited with secrets masked. Afterwards you can download the
     workbook with the new ZEN IDs filled in. The ZEN key's role needs
-    **Write on Broadcaster Cluster and Broadcaster** to create sources,
-    and **Write on Tags** to create tags.
+    **Write on Broadcaster Cluster and Broadcaster** to create sources.
+    Workbooks that use more than one access tag need the account's
+    optional **admin key** (Administrator, not Read only): a role-limited
+    key sees only its own tag and can't create tags. When an account has
+    one, workbook export, plan and apply use it; nothing else does.
 - 🧪 **Dry-run mode**: a toggle that skips the API call but still writes an
   audit event.
 - 📜 **Two audit trails**: *Actions* records every enable, disable, mute and

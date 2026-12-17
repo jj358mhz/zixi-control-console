@@ -387,12 +387,12 @@ def _execute(app: Any, run_id: int, plan: Plan) -> None:
     from app.manage.service import _audit_new
     from app.models import AdminEvent, ApplyItem, ApplyRun, User, db
     from app.zen.client import ZenClient
-    from app.zen.sync import sync_account
+    from app.zen.sync import sync_account, workbook_key
 
     with app.app_context():
         run_row = db.session.get(ApplyRun, run_id)
         account, user = run_row.account, db.session.get(User, run_row.user_id)
-        base, key = account.api_base, decrypt(account.api_key_encrypted)
+        base, key = account.api_base, decrypt(workbook_key(account))
         timeout = app.config["ZEN_TIMEOUT"]
         run_row.status = "running"
         db.session.commit()

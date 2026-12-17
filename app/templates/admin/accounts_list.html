@@ -32,9 +32,12 @@
             {% if a.is_paused %}<span class="badge badge--paused">Paused</span>{% endif %}
             <div class="obj-name__meta mono">{{ a.api_base }}</div></td>
         <td><div class="key-list">
-            {{ key_row('API', previews[a.id], a.api_key_expires_on, a.key_days_left, a.key_expiry_state, 'Used for everything except the events log') }}
+            {{ key_row('API', previews[a.id], a.api_key_expires_on, a.key_days_left, a.key_expiry_state, 'Used for everything except the events log and workbooks') }}
             {% if event_previews.get(a.id) %}
             {{ key_row('Events', event_previews[a.id], a.events_key_expires_on, a.events_key_days_left, a.events_key_expiry_state, 'Read-only administrator key, used only for the events log') }}
+            {% endif %}
+            {% if admin_previews.get(a.id) %}
+            {{ key_row('Admin', admin_previews[a.id], a.admin_key_expires_on, a.admin_key_days_left, a.admin_key_expiry_state, 'Administrator key, used only to plan and apply workbooks') }}
             {% endif %}
         </div></td>
         <td class="accounts-table__objects">{% for k in ['source', 'channel', 'target'] %}<div>{{ active[a.id][k] }} {{ k }}s</div>{% endfor %}</td>

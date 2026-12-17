@@ -25,7 +25,8 @@
 </div>
 
 <p class="workbook__lead">
-    <strong>{{ filename }}</strong> against <strong>{{ account.label }}</strong>, read from ZEN Master just now.
+    <strong>{{ filename }}</strong> against <strong>{{ account.label }}</strong>, read from ZEN Master just now
+    with its {{ 'admin key' if account.admin_key_encrypted else 'API key' }}.
     This is a plan only: <strong>nothing was sent to ZEN Master.</strong>
 </p>
 
@@ -97,9 +98,14 @@
     already, has only rows with errors, or is stopped by a problem listed below.</p></section>
 {% endif %}
 
-{% if counts['tag']['create'] %}
-<p class="plan__notice">Creating tags needs <strong>Write on Tags</strong> in the role of {{ account.label }}'s API key.
-    Tags are created first: if ZEN Master refuses one, everything that uses it is skipped and the rest carries on.</p>
+{% if counts['tag']['create'] and not account.admin_key_encrypted %}
+<p class="plan__notice plan__notice--warn">{{ account.label }} has no <strong>admin key</strong>, so this plan was read with
+    its role-limited key. ZEN Master lets only administrator keys see and create access tags: a role-limited key sees just
+    its role's tag, so a tag that already exists may show here as new, and ZEN Master refuses to create it. Add an admin key
+    under <a href="{{ url_for('admin.edit_account', account_id=account.id) }}">ZEN Accounts → Edit</a>, then plan again.</p>
+{% elif counts['tag']['create'] %}
+<p class="plan__notice">Tags are created first, with {{ account.label }}'s admin key: if ZEN Master refuses one, everything
+    that uses it is skipped and the rest carries on.</p>
 {% endif %}
 
 {% if plan.problems %}

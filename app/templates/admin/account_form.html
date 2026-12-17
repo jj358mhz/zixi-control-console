@@ -6,13 +6,15 @@
     <h1>{% if mode == 'new' %}Add ZEN Account{% else %}Edit ZEN Account{% endif %}</h1>
     <form method="post" novalidate>
         {{ form.hidden_tag() }}
-        {% for field in [form.label, form.api_base, form.api_key, form.api_key_expires_on, form.events_key, form.events_key_expires_on] %}
+        {% for field in [form.label, form.api_base, form.api_key, form.api_key_expires_on, form.events_key, form.events_key_expires_on, form.admin_key, form.admin_key_expires_on] %}
         <div class="field">
             {{ field.label }}
             {% if field.name == 'api_key' %}
                 {{ field(class="input", placeholder=('required' if mode == 'new' else '(unchanged)')) }}
             {% elif field.name == 'events_key' %}
                 {{ field(class="input", placeholder=('(unchanged)' if account and account.events_key_encrypted else 'optional')) }}
+            {% elif field.name == 'admin_key' %}
+                {{ field(class="input", placeholder=('(unchanged)' if account and account.admin_key_encrypted else 'optional')) }}
             {% else %}
                 {{ field(class="input") }}
             {% endif %}
@@ -22,6 +24,9 @@
         {% endfor %}
         {% if account and account.events_key_encrypted %}
         <div class="field"><label class="checkbox-row">{{ form.remove_events_key() }} {{ form.remove_events_key.label.text }}</label></div>
+        {% endif %}
+        {% if account and account.admin_key_encrypted %}
+        <div class="field"><label class="checkbox-row">{{ form.remove_admin_key() }} {{ form.remove_admin_key.label.text }}</label></div>
         {% endif %}
         <div class="form-actions">
             {{ form.submit(class="button button--primary") }}

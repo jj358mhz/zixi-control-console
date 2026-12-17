@@ -12,6 +12,7 @@ from app.zen.catalog import ASSIGNABLE_TARGET_SUBTYPES, TARGET_LIST_KEYS
 
 API_BASE = "https://zen.test/v2"
 API_KEY = "test-api-key"
+ADMIN_KEY = "test-admin-key"  # an administrator key with write, for workbooks
 
 
 class FakeResponse:
@@ -120,6 +121,9 @@ class FakeZen:
         # Extra keys ZEN accepts, read-only (like an events key), and every key sent.
         self.events_only_keys: set[str] = set()
         self.keys_used: list[tuple[str, str | None]] = []
+        # Like a live ZEN Master: when set, the main key is role-limited to this tag.
+        # It lists only that tag and is refused tag creates; ADMIN_KEY sees them all.
+        self.role_tag: str | None = None
 
     # -- helpers --
     def _find(self, kind: str, subtype: str, zen_id: int) -> dict | None:
@@ -141,8 +145,14 @@ class FakeZen:
         if key in self.events_only_keys:
             if path != "/events" and method != "GET":
                 return FakeResponse(403, {"success": False, "message": "Read only key"})
-        elif key != API_KEY:
+        elif key not in (API_KEY, ADMIN_KEY):
             return FakeResponse(403, {"success": False, "message": "Invalid API key"})
+        role_limited = key == API_KEY and self.role_tag is not None
+        if role_limited and path == "/tags":
+            if method == "GET":
+                rows = [t for t in self.lookups["/tags"] if t["name"] == self.role_tag]
+                return FakeResponse(200, {"success": True, "result": deepcopy(rows)})
+            return FakeResponse(500, {"success": False, "message": "Unauthorized"})
         if (method, path) in self.fail:
             code, msg = self.fail[(method, path)]
             return FakeResponse(code, {"success": False, "message": msg})
