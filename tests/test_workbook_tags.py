@@ -92,8 +92,8 @@ def test_apply_creates_tags_first_and_uses_their_ids(admin_client, account, zen)
     d = {**DEFAULTS, "tags": "ops, east"}
     html = upload(admin_client, account, book([{"name": "east"}], [], [PATH], [d]))
     flat = " ".join(html.split())
-    assert "Write on Tags" in flat and "in order: tags, then" in flat
-    assert "create 1 tag, 1 source" in flat
+    assert "Write on Tags" in flat and "in order: tags, clusters" in flat
+    assert "· create 1 tag<" in flat and "· create 1 source<" in flat
     run = apply(admin_client, html)
     assert run.status == "done" and run.counts == {"created": 2}
     sent = posts(zen)

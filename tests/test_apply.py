@@ -78,7 +78,8 @@ def plan_page(client, account, rows=ROWS):
 def form_fields(html):
     upload = re.search(r'name="upload_id" value="(\d+)"', html).group(1)
     fp = re.search(r'name="fingerprint" value="([0-9a-f]+)"', html).group(1)
-    return {"upload_id": upload, "fingerprint": fp}
+    ticked = [p for p, on in re.findall(r'name="parts" value="(\w+)"\s*(checked)?', html) if on]
+    return {"upload_id": upload, "fingerprint": fp, "parts": ticked}
 
 
 def apply(client, html, dry_run=False):
@@ -97,7 +98,7 @@ def posts(zen):
 def test_plan_offers_apply_and_stores_the_upload_encrypted(admin_client, account, zen):
     html = plan_page(admin_client, account)
     assert "Apply to ZEN Master" in html and "Dry run" in html
-    assert "create 2 sources, 1 channel, 2 targets in Prod" in " ".join(html.split())
+    assert "· create 2 sources, 1 channel, 2 targets" in " ".join(html.split())
     row = db.session.query(WorkbookUpload).one()
     assert b"slicer-pass-secret" not in row.data_encrypted.encode()
 

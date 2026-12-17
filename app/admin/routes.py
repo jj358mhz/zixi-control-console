@@ -486,7 +486,7 @@ def workbook_plan():
         return redirect(url_for("admin.workbook_page"))
     plan = importer.make_plan(parsed, zen, account.label)
     counts = plan.row_counts()
-    upload_row = _keep_upload(account, upload.filename, data) if plan.ok else None
+    upload_row = _keep_upload(account, upload.filename, data) if _applicable(plan) else None
     record(
         "zen_account",
         "plan",
@@ -495,14 +495,27 @@ def workbook_plan():
         target=account.label,
     )
     db.session.commit()
+    return _plan_page(plan, account, upload.filename, upload_row)
+
+
+def _applicable(plan: importer.Plan) -> bool:
+    """Whether any part of the plan can be applied."""
+    return any(p["ready"] for p in plan.parts())
+
+
+def _plan_page(plan: importer.Plan, account: ZenAccount, filename: str, upload_row, chosen=None):
+    parts = plan.parts()
     return render_template(
         "admin/workbook_plan.html",
         plan=plan,
         account=account,
-        filename=upload.filename,
+        filename=filename,
         counts=plan.counts(),
         path_counts=plan.path_counts(),
-        row_counts=counts,
+        row_counts=plan.row_counts(),
+        parts=parts,
+        # Ticked: what the person chose last time, else every part that can be applied.
+        chosen=set(chosen) if chosen else {p["name"] for p in parts if p["ready"]},
         upload=upload_row,
         fingerprint=applier.fingerprint(plan),
     )
@@ -550,23 +563,20 @@ def workbook_apply():
         flash(f"Couldn't apply {row.filename}: {e}", "error")
         return redirect(url_for("admin.workbook_page"))
     plan = importer.make_plan(parsed, zen, account.label)
-    if not plan.ok or applier.fingerprint(plan) != request.form.get("fingerprint"):
+    chosen = request.form.getlist("parts")
+    upload_row = row if _applicable(plan) else None
+    if applier.fingerprint(plan) != request.form.get("fingerprint"):
         flash(
             "ZEN Master changed since you planned, so nothing was applied. "
             "Here is the plan as it stands now: check it and apply again.",
             "error",
         )
-        return render_template(
-            "admin/workbook_plan.html",
-            plan=plan,
-            account=account,
-            filename=row.filename,
-            counts=plan.counts(),
-            path_counts=plan.path_counts(),
-            row_counts=plan.row_counts(),
-            upload=row if plan.ok else None,
-            fingerprint=applier.fingerprint(plan),
-        )
+        return _plan_page(plan, account, row.filename, upload_row, chosen)
+    try:
+        plan = plan.select(chosen)
+    except ValueError as e:
+        flash(f"Nothing was applied: {e}", "error")
+        return _plan_page(plan, account, row.filename, upload_row, chosen)
     total = sum(1 for p in [*plan.infra, *plan.paths] for s in p.steps if s.shared_with is None)
     run = ApplyRun(
         upload_id=row.id,

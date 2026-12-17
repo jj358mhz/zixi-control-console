@@ -415,6 +415,14 @@ SHEETS: dict[str, list[Column]] = {
             kind="int",
             width=12,
         ),
+        Column(
+            "log_scte",
+            "Log SCTE-35",
+            "Yes: ZEN logs the SCTE-35 messages the broadcasters report (broadcasters "
+            "13.1.40262+). Blank: No for a new cluster, unchanged for an existing one.",
+            choices="YesNo",
+            width=10,
+        ),
         # AWS clusters the console creates (POST /clusters/aws). Creating one
         # launches nothing: ZEN starts EC2 instances when broadcasters are
         # added to it, which is done in ZEN Master.
@@ -1205,6 +1213,7 @@ def export_rows(
                 "auth_mode": label(AUTH_MODES, c.get("auth_mode")) if known else None,
                 "dtls": label(DTLS_MODES, c.get("dtls")) if known else None,
                 "http_port": c.get("http_streaming_port") if known else None,
+                "log_scte": _yes_no(c.get("configure_scte_reports")) if known else None,
                 "aws_account": aws_names.get(c.get("aws_account_id")) if aws else None,
                 "vpc": c.get("vpc") or None if aws else None,
                 "subnet": c.get("subnet") or None if aws else None,

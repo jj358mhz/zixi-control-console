@@ -42,7 +42,15 @@ _UPDATE_SCHEMA = {"source": "source", "channel": "channel:passthrough", "target"
 _INFRA_UPDATE = {
     "tag": frozenset({"name", "vip"}),
     "cluster": frozenset(
-        {"name", "resource_tag_ids", "auth_mode", "auth_param", "dtls", "http_streaming_port"}
+        {
+            "name",
+            "resource_tag_ids",
+            "auth_mode",
+            "auth_param",
+            "dtls",
+            "http_streaming_port",
+            "configure_scte_reports",
+        }
     ),
     "broadcaster": frozenset(
         {
@@ -162,6 +170,14 @@ def _unique_steps(plan: Plan):
     return steps, needs
 
 
+def _why(dep: tuple[str, str], steps: dict[str, dict[str, tuple[Step, int]]]) -> str:
+    """Why a step was skipped: what it needs failed, or isn't in this apply at all
+    (its part wasn't chosen, or its row has errors)."""
+    if dep[1] in steps.get(dep[0], {}):
+        return f"its {dep[0]} {dep[1]} failed"
+    return f"its {dep[0]} {dep[1]} isn't in this apply"
+
+
 def _new_tags(step: Step, plan: Plan) -> list[str]:
     """Names of the tags this workbook creates that `step` carries."""
     ids = step.body.get("resource_tag_ids") or []
@@ -249,11 +265,11 @@ def run(
                 finish(Result(kind, name, row, FAILED, message="; ".join(step.messages)))
                 continue
             if dep is not None and dep not in good:
-                finish(Result(kind, name, row, SKIPPED, message=f"its {dep[0]} {dep[1]} failed"))
+                finish(Result(kind, name, row, SKIPPED, message=_why(dep, steps)))
                 continue
             failed = [t for t in _new_tags(step, plan) if ("tag", t) not in good]
             if failed:
-                finish(Result(kind, name, row, SKIPPED, message=f"its tag {failed[0]} failed"))
+                finish(Result(kind, name, row, SKIPPED, message=_why(("tag", failed[0]), steps)))
                 continue
             if step.action == UNCHANGED:
                 finish(Result(kind, name, row, SAME, step.zen_id))
