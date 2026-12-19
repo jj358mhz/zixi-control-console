@@ -126,6 +126,16 @@ class FakeZen:
         self.role_tag: str | None = None
 
     # -- helpers --
+    def _nest_profile(self, cluster: dict) -> None:
+        """Like a live reply: a cluster's events profile comes back nested, not as the
+        alerting_profile_id its create and update bodies send."""
+        if "alerting_profile_id" in cluster:
+            pid = cluster.pop("alerting_profile_id")
+            name = next(
+                (p["name"] for p in self.lookups["/events/profiles"] if p["id"] == pid), None
+            )
+            cluster["alertingProfile"] = {"id": pid, "name": name, "default": 0}
+
     def _find(self, kind: str, subtype: str, zen_id: int) -> dict | None:
         if kind == "sources":
             rows = self.sources
@@ -213,6 +223,7 @@ class FakeZen:
                 row.update(json)
                 if "resource_tag_ids" in json:
                     row["resourceTags"] = [{"id": t} for t in json["resource_tag_ids"]]
+                self._nest_profile(row)
             return FakeResponse(200, {"success": True, "result": deepcopy(row)})
         if method == "POST" and path == "/tags":
             self.next_id += 1
@@ -232,6 +243,7 @@ class FakeZen:
             if path.startswith("/clusters/"):
                 tags = json.get("resource_tag_ids") or []
                 row["resourceTags"] = [{"id": t} for t in tags]
+                self._nest_profile(row)
             self.lookups["/broadcasters" if path == "/broadcasters" else "/clusters"].append(row)
             return FakeResponse(200, {"success": True, "result": deepcopy(row)})
         m = re.fullmatch(r"/(sources|targets|channels)/([A-Za-z_]+)", path)

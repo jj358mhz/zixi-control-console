@@ -547,6 +547,9 @@ class _Resolver:
         self.pid_names = _names_by_id(zen.pid_profiles)
         self.source_names = _names_by_id(zen.sources)
 
+    def profile_label(self, profile_id: Any) -> str:
+        return self.profile_names.get(profile_id, f"#{profile_id}")
+
     def tags(self, text: str, errors: list[str]) -> list[int]:
         out = []
         for name in (n.strip() for n in str(text).split(",")):
@@ -1178,7 +1181,13 @@ _CLUSTER_UPDATE = (
     "http_streaming_port",
     "auth_param",
     "configure_scte_reports",
+    "alerting_profile_id",
 )
+
+
+def _knows_profile(cluster: dict[str, Any]) -> bool:
+    """Whether a cluster reply says which events profile it has."""
+    return "alertingProfile" in cluster or "alerting_profile_id" in cluster
 
 
 def dns_slug(name: str) -> str:
@@ -1284,6 +1293,7 @@ def _plan_infra(parsed: Parsed, zen: ZenState, res: _Resolver, problems: list[st
         BROADCASTER_ROLES,
         DEFAULT_HTTP_PORT,
         DTLS_MODES,
+        cluster_profile_id,
         cluster_type,
     )
 
@@ -1327,6 +1337,10 @@ def _plan_infra(parsed: Parsed, zen: ZenState, res: _Resolver, problems: list[st
             body["auth_param"] = v["auth_password"]
         if v.get("log_scte") is not None:
             body["configure_scte_reports"] = bool(v["log_scte"])
+        if v.get("alerting_profile"):
+            body["alerting_profile_id"] = res.profile_ids.get(v["alerting_profile"])
+            if body["alerting_profile_id"] is None:
+                errs.append(f"alerting profile “{v['alerting_profile']}” isn't in ZEN")
         if current is not None:
             step.zen_id, step.action = current.get("id"), UNCHANGED
             if cluster_type(current) != "Manual" or not manual:
@@ -1361,6 +1375,16 @@ def _plan_infra(parsed: Parsed, zen: ZenState, res: _Resolver, problems: list[st
                 )
             else:  # not in this reply: unknown, so never a change (and never re-sent)
                 step.body.pop("configure_scte_reports", None)
+            if _knows_profile(current):
+                _cmp(
+                    step,
+                    "Alerting profile",
+                    cluster_profile_id(current),
+                    step.body.get("alerting_profile_id"),
+                    res.profile_label,
+                )
+            else:  # not in this reply: unknown, so never a change (and never re-sent)
+                step.body.pop("alerting_profile_id", None)
             if "auth_param" in step.body and step.body["auth_param"] != current.get("auth_param"):
                 step.changes.append(Change("Global password", "•••", "new value"))
             if step.changes:

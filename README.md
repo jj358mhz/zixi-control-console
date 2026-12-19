@@ -116,6 +116,8 @@ HTMX, SQLite, no build step.
     and a note on every column. The Clusters and Broadcasters sheets create
     manual and AWS clusters, and broadcasters in manual clusters. ZEN
     launches an AWS cluster's broadcasters, so those are added in ZEN.
+    A cluster's Alerting profile column sets its own events profile, which
+    its broadcasters' events use.
     The Tags sheet creates access tags, before anything that uses them.
   - **Download** it empty, as a filled-in example, or as an export of an
     account (never with passphrases): one Paths row per channel, and its
