@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.61] - 2026-12-18
+
+### ✨ Added
+- **Alerting profile on the Clusters sheet.** The cluster's own events
+  profile ("Events Configuration Profile" in ZEN Master). Broadcasters have
+  no profile of their own, so their events (status, licence, CPU, bandwidth)
+  follow their cluster's. Until now the workbook set a profile only on
+  sources, channels and targets, through the Defaults sheet.
+  - Sent when the console creates a cluster, and compared and updated on an
+    existing manual cluster. Blank: ZEN's default for a new cluster,
+    unchanged for an existing one.
+  - A name that isn't in ZEN is an error on the row.
+  - Live replies give the profile as a nested `alertingProfile` object, not
+    the spec's `alerting_profile_id`; both are read. A reply with neither is
+    never counted as a change.
+  - Export fills the column.
+
 ## [0.0.60] - 2026-12-16
 
 ### ✨ Added

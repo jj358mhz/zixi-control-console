@@ -433,6 +433,13 @@ SHEETS: dict[str, list[Column]] = {
             choices="YesNo",
             width=10,
         ),
+        Column(
+            "alerting_profile",
+            "Alerting profile",
+            "Events profile name: the cluster's own, which its broadcasters' events use. "
+            "Blank: ZEN's default for a new cluster, unchanged for an existing one.",
+            width=20,
+        ),
         # AWS clusters the console creates (POST /clusters/aws). Creating one
         # launches nothing: ZEN starts EC2 instances when broadcasters are
         # added to it, which is done in ZEN Master.
@@ -1009,6 +1016,15 @@ def _most_common(values: list[Any]) -> Any:
     return Counter(values).most_common(1)[0][0] if values else None
 
 
+def cluster_profile_id(c: dict[str, Any]) -> int | None:
+    """A cluster's events profile id. Live replies nest it (alertingProfile: {id, name});
+    the API spec names a flat alerting_profile_id, which create and update bodies use."""
+    nested = c.get("alertingProfile")
+    if isinstance(nested, dict) and nested.get("id") is not None:
+        return nested["id"]
+    return c.get("alerting_profile_id")
+
+
 def cluster_type(c: dict[str, Any]) -> str:
     """A ZEN cluster row's Type: the cloud ZEN launches it in, or Manual."""
     return next((label for key, label in _CLOUD_ACCOUNT_KEYS if c.get(key)), "Manual")
@@ -1282,6 +1298,7 @@ def export_rows(
                 "dtls": label(DTLS_MODES, c.get("dtls")) if known else None,
                 "http_port": c.get("http_streaming_port") if known else None,
                 "log_scte": _yes_no(c.get("configure_scte_reports")) if known else None,
+                "alerting_profile": profile_names.get(cluster_profile_id(c)) if known else None,
                 "aws_account": aws_names.get(c.get("aws_account_id")) if aws else None,
                 "vpc": c.get("vpc") or None if aws else None,
                 "subnet": c.get("subnet") or None if aws else None,

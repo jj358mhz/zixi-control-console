@@ -50,6 +50,7 @@ _INFRA_UPDATE = {
             "dtls",
             "http_streaming_port",
             "configure_scte_reports",
+            "alerting_profile_id",
         }
     ),
     "broadcaster": frozenset(
