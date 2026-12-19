@@ -6,7 +6,7 @@ from app.zen import importer as imp
 from app.zen import workbook as wbk
 from tests.test_apply import DEFAULTS as APPLY_DEFAULTS
 from tests.test_apply import apply, inline, plan_page, posts  # noqa: F401 - inline: fixture
-from tests.test_importer import book, plan, zen_source, zen_state
+from tests.test_importer import DEFAULTS, book, plan, zen_source, zen_state
 
 UDP = wbk.SOURCE_UDP
 
@@ -204,3 +204,41 @@ def test_export_writes_demux_rows():
     rows = {r["source"]: r for r in out.sheets["Paths"]}
     assert rows["P1"]["source_demux"] == "IRD-MPTS" and rows["P1"]["source_program"] == 11
     assert rows["P1"].get("source_port") is None and not rows["P1"].get("source_mode")
+
+
+def test_programs_of_an_mpts_with_errors_are_held():
+    # The MPTS row is missing its port: its programs can't be created either.
+    broken = mpts(source_port=None)
+    shared = {**prog(1, 101), "path": "prog-1b", "channel": "PROG-1B-CH"}
+    p = plan(book([broken, prog(1, 101), shared, prog(2, 102)]))
+    by_path = {x.path: x for x in p.paths}
+    assert "Source port is required" in by_path["ird-1"].errors
+    for path in ("prog-1", "prog-1b", "prog-2"):
+        row = by_path[path]
+        assert row.action == "error" and not row.steps
+        assert row.errors == ["its MPTS source “IRD-1-MPTS” has errors on Paths row 3"]
+
+
+def test_mpts_already_in_zen_is_enough():
+    # The sheet's MPTS row has errors, but ZEN has the source: programs go ahead.
+    have = zen_source(500, "IRD-1-MPTS", type="udp_rtp", protocol="udp")
+    p = plan(book([mpts(source_port=None), prog(1, 101)]), zen_state(sources=[have]))
+    by_path = {x.path: x for x in p.paths}
+    assert by_path["prog-1"].action == "create"
+    assert by_path["prog-1"].steps[0].body["source_id"] == 500
+
+
+def test_targets_on_a_held_program_say_why():
+    data = wbk.build(
+        {
+            "Paths": [mpts(source_port=None), prog(1, 101)],
+            "Targets": [
+                {"target": "OUT-1", "cluster": "east", "channel": "PROG-1-CH", "target_port": 45005}
+            ],
+            "Defaults": [DEFAULTS],
+        }
+    )
+    p = plan(data)
+    (tg,) = [x for x in p.paths if x.sheet == "Targets"]
+    assert tg.action == "error"
+    assert "its channel “PROG-1-CH” has errors on Paths row 4" in tg.errors

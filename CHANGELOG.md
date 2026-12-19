@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.62] - 2026-12-18
+
+### 🐛 Fixed
+- **Demux rows whose MPTS row has errors** were planned as ready. Apply leaves
+  the MPTS out, so ZEN refused each program for want of its MPTS, and its
+  channel and targets were skipped. Now such a row is an error on the plan,
+  "its MPTS source “X” has errors on Paths row N", and so is every row
+  sharing its source. Targets starting on its channel say so too. An MPTS
+  source already in ZEN is still enough.
+
 ## [0.0.61] - 2026-12-18
 
 ### ✨ Added

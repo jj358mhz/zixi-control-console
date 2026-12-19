@@ -1739,6 +1739,7 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
         plan.steps = [src, ch, tg]
         errs.extend(step_errs)
 
+    _hold_demux_of_broken_mpts(parsed, paths, sources, listeners)
     paths.extend(
         _plan_targets_sheet(
             parsed,
@@ -1788,6 +1789,38 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
                     st.messages.append(ONLY_NEW_TAGS)
                     break  # once per row
     return Plan(account, paths, problems, not_in_sheet, infra, new_tags=dict(res.new_tags))
+
+
+def _hold_demux_of_broken_mpts(
+    parsed: Parsed, paths: list[PathPlan], sources: dict[str, dict], listeners: list[_Listener]
+) -> None:
+    """A demux row whose MPTS source is only on this sheet, on rows that all have errors,
+    can't be created: apply would send it without the MPTS. Mark it, and every row that
+    shares its source, so the plan says so instead of apply failing."""
+    values = {row.number: row.values for row in parsed.rows["Paths"]}
+    by_source: dict[str, list[PathPlan]] = {}
+    for plan in paths:
+        name = values.get(plan.row, {}).get("source")
+        if name is not None:
+            by_source.setdefault(name, []).append(plan)
+    broken = {
+        name: rows[0].row
+        for name, rows in by_source.items()
+        if name not in sources and all(p.errors for p in rows)
+    }
+    held: set[int] = set()
+    for plan in paths:
+        v = values.get(plan.row, {})
+        mpts = v.get("source_demux")
+        if plan.errors or mpts not in broken:
+            continue
+        for other in by_source.get(v.get("source"), [plan]):
+            if other.errors:
+                continue
+            other.errors.append(f"its MPTS source “{mpts}” has errors on Paths row {broken[mpts]}")
+            held.update(id(st) for st in other.steps)
+            other.steps = []
+    listeners[:] = [item for item in listeners if id(item.step) not in held]
 
 
 def _plan_targets_sheet(
