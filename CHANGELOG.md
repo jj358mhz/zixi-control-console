@@ -6,6 +6,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.64] - 2026-12-22
+
+### ✨ Added
+- **Zixi push sources in the workbook.** A new Source SRT mode, "Zixi push /
+  PUSH", creates a source that another cluster's broadcaster pushes in
+  (`POST /sources/broadcasterPush`). The new **Push from** column names the
+  source it carries; the plan takes the sending broadcaster and the stream ID
+  from that source in ZEN, and sets encryption to `auto` (DTLS). The sending
+  broadcaster opens the connection, so a site pushing out needs no inbound
+  rules. Push from must be on another cluster and already in ZEN: while this
+  workbook still creates it the row waits, so plan again after that apply. If
+  its row has errors, the push row says so. Port, host, passphrase,
+  multicast, NIC, FEC and stream ID stay blank. Plan compares existing push
+  sources, and export writes them back with Push from filled in.
+
+### ✨ Changed
+- **API forms follow ZEN Master's 2026.10.20 spec** (was 2026.04.07): new
+  fields such as `external_id` and `billing_tag` on sources and
+  `verify_srt_stream_id` on SRT targets, and the TAMS target.
+  `scripts/build_form_schemas.py` now reads the YAML spec too
+  (`uv run --with pyyaml`).
+
 ## [0.0.63] - 2026-12-22
 
 ### ✨ Changed

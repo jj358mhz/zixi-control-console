@@ -44,6 +44,7 @@ SOURCE_CALLER = "Caller / PULL"
 SOURCE_UDP = "UDP / PUSH"
 SOURCE_RTP = "RTP / PUSH"
 SOURCE_ZIXI_PULL = "Zixi pull / PULL"
+SOURCE_ZIXI_PUSH = "Zixi push / PUSH"
 TARGET_LISTENER = "Listener / PULL"
 TARGET_CALLER = "Caller / PUSH"
 # Labels older workbooks carry; read as today's.
@@ -69,9 +70,14 @@ SOURCE_MODES = {
     SOURCE_UDP: "udp",
     SOURCE_RTP: "rtp",
     SOURCE_ZIXI_PULL: "zixi_pull",
+    SOURCE_ZIXI_PUSH: "zixi_push",
 }
 IP_MODES = ("udp", "rtp")
 ZIXI_PULL = "zixi_pull"
+# A source another ZEN broadcaster pushes in (POST /sources/broadcasterPush): ZEN sets up
+# the push on the sending broadcaster, which opens the connection. Encrypted with DTLS.
+ZIXI_PUSH = "zixi_push"
+ZIXI_PUSH_ENCRYPTION = "auto"
 ZIXI_DEFAULT_PORT = 2088  # a Zixi broadcaster's port when the row leaves it blank
 # Modes whose source listens on a port of its named broadcaster.
 LISTENING_MODES = ("push", *IP_MODES)
@@ -149,7 +155,7 @@ SHEETS: dict[str, list[Column]] = {
         Column(
             "source_mode",
             "Source SRT mode",
-            "PUSH: the sender calls Zixi (Listener) or sends to it (UDP, RTP). PULL: Zixi calls out.",
+            "PUSH: the sender calls Zixi (Listener), sends to it (UDP, RTP), or is another ZEN broadcaster (Zixi push). PULL: Zixi calls out.",
             True,
             "SourceModes",
             width=26,
@@ -228,7 +234,7 @@ SHEETS: dict[str, list[Column]] = {
         Column(
             "source_mode",
             "Source SRT mode",
-            "PUSH: the sender calls Zixi (Listener) or sends to it (UDP, RTP). PULL: Zixi calls out. Blank: the cluster's default.",
+            "PUSH: the sender calls Zixi (Listener), sends to it (UDP, RTP), or is another ZEN broadcaster (Zixi push). PULL: Zixi calls out. Blank: the cluster's default.",
             choices="SourceModes",
             width=26,
         ),
@@ -377,6 +383,13 @@ SHEETS: dict[str, list[Column]] = {
             "Source stream ID",
             "Zixi pull only: the stream's ID on the broadcaster it pulls from.",
             width=24,
+        ),
+        Column(
+            "source_push_from",
+            "Push from",
+            "Zixi push only: the source, on another cluster, whose broadcaster pushes it here. "
+            "It must be in ZEN first: plan again after the apply that creates it.",
+            width=26,
         ),
         Column("notes", "Notes", "Free text; the console ignores it.", width=30),
         Column(
@@ -740,6 +753,13 @@ GUIDE = [
         None,
     ),
     (
+        f"'{SOURCE_ZIXI_PUSH}' = another ZEN broadcaster pushes the source named in Push from "
+        "(on a different cluster) to this cluster, encrypted with DTLS. The sending broadcaster "
+        "opens the connection. No port, host or passphrase. Push from must already be in ZEN, "
+        "so plan again after the apply that creates it.",
+        None,
+    ),
+    (
         f"Target: '{TARGET_LISTENER}' = ZEN listens on Target port and the receiver pulls. "
         f"'{TARGET_CALLER}' = ZEN calls Target host : Target port.",
         None,
@@ -1058,12 +1078,16 @@ def cluster_type(c: dict[str, Any]) -> str:
 
 
 def source_family(src: dict[str, Any]) -> str | None:
-    """srt, udp, rtp, demux or zixi_pull for a source the workbook can hold; None otherwise."""
+    """srt, udp, rtp, demux, zixi_pull or zixi_push for a source the workbook can hold;
+    None otherwise."""
     t, proto = str(src.get("type") or ""), str(src.get("protocol") or "")
     if "demux" in (t, proto):
         return "demux"
     if ZIXI_PULL in (t, proto):
         return ZIXI_PULL
+    # Pushed by a ZEN broadcaster (not a feeder or ZEC, which the workbook doesn't hold).
+    if src.get("broadcaster_id") and {t, proto} & {ZIXI_PUSH, "zixi-push"}:
+        return ZIXI_PUSH
     if "srt" in (t, proto):
         return "srt"
     for v in (proto, t):
@@ -1080,11 +1104,15 @@ def _source_cells(
     bx_names: dict[int, str],
     pid_names: dict[int, str],
     source_names: dict[int, str] | None = None,
+    stream_names: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """A source's Paths cells, whatever kind of path row it's on."""
+    """A source's Paths cells, whatever kind of path row it's on. `stream_names` maps
+    each source's stream ID to its name, for a Zixi push source's Push from."""
     family = source_family(src)
     if family == "demux":
         return _demux_cells(src, cluster_names, bx_names, source_names or {})
+    if family == ZIXI_PUSH:
+        return _push_cells(src, cluster_names, bx_names, pid_names, stream_names or {})
     if family in IP_MODES:
         mode = SOURCE_UDP if family == "udp" else SOURCE_RTP
     elif family == ZIXI_PULL:
@@ -1114,6 +1142,35 @@ def _source_cells(
         "source_fec": "Yes" if family == "rtp" and src.get("use_fec") in (True, 1, "1") else None,
         "source_pid_mapping": pid_names.get(pid, f"#{pid}") if pid else None,
         "source_stream": (src.get("input_id") or None) if family == ZIXI_PULL else None,
+        "tags": _tag_names(src),
+        "source_id": src.get("id"),
+    }
+
+
+def _push_cells(
+    src: dict[str, Any],
+    cluster_names: dict[int, str],
+    bx_names: dict[int, str],
+    pid_names: dict[int, str],
+    stream_names: dict[str, str],
+) -> dict[str, Any]:
+    """A Zixi push source's Paths cells: where it comes from, no ports or host."""
+    bx = src.get("target_broadcaster_id")
+    pid = src.get("pid_mapping_profile_id")
+    stream = src.get("input_id")
+    return {
+        "cluster": cluster_names.get(
+            src.get("broadcaster_cluster_id"), f"#{src.get('broadcaster_cluster_id')}"
+        ),
+        "source": src.get("name"),
+        "source_mode": SOURCE_ZIXI_PUSH,
+        "source_broadcaster": next(
+            (k for k, v in SOURCE_BROADCASTER_CHOICES.items() if v == bx),
+            bx_names.get(bx, f"#{bx}" if bx is not None else None),
+        ),
+        "source_latency": src.get("latency"),
+        "source_pid_mapping": pid_names.get(pid, f"#{pid}") if pid else None,
+        "source_push_from": stream_names.get(str(stream), f"stream {stream}") if stream else None,
         "tags": _tag_names(src),
         "source_id": src.get("id"),
     }
@@ -1168,6 +1225,9 @@ def export_rows(
     pid_names = _names(lookups.get("pid_mapping_profiles", []))
     by_source = {s["id"]: s for s in sources if s.get("id") is not None}
     source_names = {i: str(s.get("name")) for i, s in by_source.items()}
+    stream_names = {
+        str(s["stream_id"]): str(s.get("name")) for s in by_source.values() if s.get("stream_id")
+    }
     by_channel = {c["id"]: c for c in channels if c.get("id") is not None}
 
     paths: list[dict[str, Any]] = []
@@ -1237,7 +1297,9 @@ def export_rows(
             {
                 "path": ch.get("name"),
                 "notes": notes,
-                **_source_cells(src, cluster_names, bx_names, pid_names, source_names),
+                **_source_cells(
+                    src, cluster_names, bx_names, pid_names, source_names, stream_names
+                ),
                 "channel": ch.get("name"),
                 "channel_broadcaster": next(
                     (
@@ -1262,7 +1324,7 @@ def export_rows(
         full.append(
             {
                 "path": s.get("name"),
-                **_source_cells(s, cluster_names, bx_names, pid_names, source_names),
+                **_source_cells(s, cluster_names, bx_names, pid_names, source_names, stream_names),
             }
         )
 

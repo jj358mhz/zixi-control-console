@@ -111,6 +111,8 @@ def create_path(step: Step) -> str:
         return "/sources/udpRtp"
     if proto == "zixi_pull":
         return "/sources/broadcasterPull"
+    if proto == "zixi_push":
+        return "/sources/broadcasterPush"
     return "/sources/srtPushListener" if mode == "push" else "/sources/srtPullCaller"
 
 
@@ -209,6 +211,8 @@ def _body(
         body["sources"] = [{"source_id": dep_id, "primary": True}]
     elif step.kind == "target" and dep_id is not None:
         body["passthrough_channel_id"] = dep_id
+    if step.kind == "source" and body.get("protocol") == "zixi_push":
+        del body["protocol"]  # only routes the request; /sources/broadcasterPush has none
     if step.action == UPDATE:
         allowed = _update_fields(step.kind)
         body = {k: v for k, v in body.items() if k in allowed}

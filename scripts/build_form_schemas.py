@@ -1,6 +1,7 @@
 """Build app/zen/form_schemas.json from the ZEN Master OpenAPI spec.
 
     uv run python scripts/build_form_schemas.py path/to/ZenAPI.json
+    uv run --with pyyaml python scripts/build_form_schemas.py path/to/ZEN-Master-API.yaml
 
 The console's create and edit forms are generated from this file: one entry
 per create endpoint (POST /sources/{type}, /targets/{type}, /channels/{type})
@@ -29,7 +30,13 @@ SKIP_CREATE = {"/sources", "/sources/{sourceId}/scte35"}
 
 
 def main(spec_path: str) -> None:
-    spec = json.loads(Path(spec_path).read_text())
+    text = Path(spec_path).read_text()
+    if spec_path.endswith((".yaml", ".yml")):
+        import yaml  # only for YAML specs: uv run --with pyyaml
+
+        spec = yaml.safe_load(text)
+    else:
+        spec = json.loads(text)
 
     def res(x):
         while isinstance(x, dict) and "$ref" in x:
