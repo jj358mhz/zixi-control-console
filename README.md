@@ -105,7 +105,9 @@ HTMX, SQLite, no build step.
     source alone. Sources can be SRT (Listener or Caller), UDP or RTP, with
     multicast, input NIC, FEC and PID mapping columns, or a **Zixi pull**
     from another Zixi broadcaster (host, port 2088 unless given, and the
-    stream's ID in Source stream ID). A **demux** row takes
+    stream's ID in Source stream ID), or a **Zixi push** from another
+    cluster's broadcaster (Push from names the source it carries; DTLS
+    encrypted; the sending broadcaster opens the connection). A **demux** row takes
     one program of an MPTS source (e.g. an IRD's) by program number, so
     each program becomes its own source and channel. The **Targets** sheet
     holds one row per output (a slicer's or multiviewer's input) with the

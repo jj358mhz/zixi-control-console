@@ -34,6 +34,8 @@ from app.zen.workbook import (
     TARGET_MODES,
     ZIXI_DEFAULT_PORT,
     ZIXI_PULL,
+    ZIXI_PUSH,
+    ZIXI_PUSH_ENCRYPTION,
     Column,
     source_family,
 )
@@ -657,6 +659,8 @@ def _family_label(family: str | None, current: dict) -> str:
     """How a source family reads in a sentence: SRT, UDP, Zixi pull, or ZEN's own type."""
     if family == ZIXI_PULL:
         return "Zixi pull"
+    if family == ZIXI_PUSH:
+        return "Zixi push"
     return family.upper() if family else str(current.get("type") or "different")
 
 
@@ -665,6 +669,7 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
     mode = SOURCE_MODES.get(eff.get("source_mode"))
     ip = mode in IP_MODES
     zixi = mode == ZIXI_PULL
+    pushed = mode == ZIXI_PUSH
     listening = mode in LISTENING_MODES
     label = {
         "push": "a Listener",
@@ -672,6 +677,7 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
         "udp": "a UDP",
         "rtp": "an RTP",
         ZIXI_PULL: "a Zixi pull",
+        ZIXI_PUSH: "a Zixi push",
     }[mode]
     bx = eff.get("source_broadcaster")
     bx_id = res.broadcaster(bx, eff.get("cluster_id"), errs) if bx else None
@@ -687,8 +693,10 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
         errs.append("a Zixi pull source needs Source stream ID")
     if not zixi and eff.get("source_stream"):
         errs.append("Source stream ID is for Zixi pull sources")
+    if not pushed and eff.get("source_push_from"):
+        errs.append("Push from is for Zixi push sources")
     if not ip and eff.get("source_latency") is None:
-        errs.append(f"{'a Zixi pull' if zixi else 'an SRT'} source needs Source latency")
+        errs.append(f"{label if zixi or pushed else 'an SRT'} source needs Source latency")
     if ip and eff.get("source_passphrase"):
         errs.append(f"{label} source has no passphrase; clear Source passphrase")
     group = eff.get("source_multicast")
@@ -712,7 +720,7 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
     mbps = eff.get("source_max_bitrate")
     body: dict[str, Any] = {
         "name": eff["source"],
-        "protocol": mode if ip or zixi else "srt",
+        "protocol": mode if ip or zixi or pushed else "srt",
         "broadcaster_cluster_id": eff.get("cluster_id"),
         "target_broadcaster_id": bx_id,
         "max_bitrate": int(round(mbps * 1_000_000)) if mbps is not None else None,
@@ -731,6 +739,13 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
         body["remote_host"] = eff.get("source_host")
         body["remote_port"] = eff.get("source_port") or ZIXI_DEFAULT_PORT
         body["input_id"] = eff.get("source_stream")
+    elif pushed:
+        # POST /sources/broadcasterPush: ZEN sets up the push on the sending broadcaster.
+        del body["max_bitrate"]
+        body["latency"] = eff.get("source_latency")
+        body["broadcaster_id"] = eff.get("push_broadcaster_id")
+        body["input_id"] = eff.get("push_input_id")
+        body["encryption"] = ZIXI_PUSH_ENCRYPTION
     else:
         body["srt_mode"] = mode
         body["latency"] = eff.get("source_latency")
@@ -742,7 +757,7 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
     for key, value in (
         ("input_nic", str(nic).strip() if nic is not None else None),
         ("pid_mapping_profile_id", pid_id),
-        ("password", None if ip else eff.get("source_passphrase")),
+        ("password", None if ip or pushed else eff.get("source_passphrase")),
         ("alerting_profile_id", eff.get("profile_id")),
         ("is_enabled", eff.get("enabled")),
     ):
@@ -755,7 +770,7 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
     step.zen_id = current.get("id")
     step.action = UPDATE
     family = source_family(current)
-    wanted = mode if ip or zixi else "srt"
+    wanted = mode if ip or zixi or pushed else "srt"
     if family != wanted:
         have = _family_label(family, current)
         article = "an" if have[:1] in "AEIOSaeiou" else "a"  # an SRT, a UDP, a file
@@ -803,6 +818,14 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
     )
     if "listening_port" in body:
         _cmp(step, "Listening port", current.get("listening_port"), body["listening_port"])
+    elif pushed:
+        _cmp(
+            step,
+            "Pushed by",
+            current.get("broadcaster_id"),
+            body["broadcaster_id"],
+            lambda i: bxn.get(i, f"#{i}"),
+        )
     else:
         _cmp(step, "Remote host", current.get("remote_host"), body["remote_host"])
         _cmp(step, "Remote port", current.get("remote_port"), body["remote_port"])
@@ -854,6 +877,17 @@ _NOT_FOR_DEMUX = (
     "source_nic",
     "source_fec",
     "source_pid_mapping",
+    "source_stream",
+    "source_push_from",
+)
+# Cells a Zixi push row leaves blank: the sending broadcaster and ZEN decide them.
+_NOT_FOR_PUSH = (
+    "source_port",
+    "source_host",
+    "source_passphrase",
+    "source_multicast",
+    "source_nic",
+    "source_fec",
     "source_stream",
 )
 DEMUX_PROGRAM_MAX = 65535
@@ -1170,6 +1204,7 @@ _SHARED_KEYS = {
         "source_demux",
         "source_program",
         "source_stream",
+        "source_push_from",
         "tags",
     ],
     "channel": ["cluster", "source", "channel_broadcaster", "tags"],
@@ -1556,9 +1591,11 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
     # Every source the sheet names, and whether its row demuxes: a demux source's
     # MPTS source may sit on a later row.
     sheet_sources: dict[str, bool] = {}
+    sheet_clusters: dict[str, str | None] = {}  # each source's cluster, for Push from
     for row in parsed.rows["Paths"]:
         name = row.values.get("source")
         if name is not None:
+            sheet_clusters.setdefault(name, row.values.get("cluster"))
             sheet_sources[name] = sheet_sources.get(name, False) or bool(
                 row.values.get("source_demux")
             )
@@ -1578,8 +1615,8 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
         errs = plan.errors
         errs.extend(row.problems)
         is_demux = v.get("source_demux") is not None or v.get("source_program") is not None
-        # A Zixi pull's port defaults to the broadcaster's own (2088).
-        zixi_row = SOURCE_MODES.get(v.get("source_mode")) == ZIXI_PULL
+        # A Zixi pull's port defaults to the broadcaster's own (2088); a Zixi push has none.
+        zixi_row = SOURCE_MODES.get(v.get("source_mode")) in (ZIXI_PULL, ZIXI_PUSH)
         for c in SHEETS["Paths"]:
             if c.required and v.get(c.key) is None:
                 if (is_demux and c.key in _NOT_FOR_DEMUX) or (zixi_row and c.key == "source_port"):
@@ -1647,6 +1684,14 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
         pid = eff.get("target_scte35_pid")
         if pid is not None and not SCTE35_PID_MIN <= pid <= SCTE35_PID_MAX:
             errs.append(f"SCTE-35 PID must be {SCTE35_PID_MIN}–{SCTE35_PID_MAX}")
+        if not demux and SOURCE_MODES.get(eff.get("source_mode")) == ZIXI_PUSH and not errs:
+            _check_push(v, eff, sheet_clusters, sources, res, errs)
+            if not errs and eff.get("push_broadcaster_id") is None:
+                plan.waits = (
+                    f"its Push from source {v['source_push_from']} is created by this "
+                    "workbook; plan again after applying it"
+                )
+                continue
         if errs:
             continue
 
@@ -1744,6 +1789,7 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
         errs.extend(step_errs)
 
     _hold_demux_of_broken_mpts(parsed, paths, sources, listeners)
+    _hold_push_of_broken_sources(parsed, paths)
     paths.extend(
         _plan_targets_sheet(
             parsed,
@@ -1961,6 +2007,72 @@ def _plan_targets_sheet(
     for name, r in on_sheet.items():
         seen_target.setdefault(name, r)
     return out
+
+
+def _check_push(
+    v: dict[str, Any],
+    eff: dict[str, Any],
+    sheet_clusters: dict[str, str | None],
+    zen_sources: dict[str, dict],
+    res: _Resolver,
+    errs: list[str],
+) -> None:
+    """A Zixi push row: the source it carries is on another cluster and, once in ZEN,
+    pinned to one broadcaster with a stream ID. Sets eff["push_broadcaster_id"] and
+    eff["push_input_id"]; leaves them None while this workbook still creates the source."""
+    eff["push_broadcaster_id"] = eff["push_input_id"] = None
+    given = [c.header for c in SHEETS["Paths"] if c.key in _NOT_FOR_PUSH and v.get(c.key)]
+    if given:
+        errs.append("a Zixi push source takes no " + ", ".join(given) + "; leave them blank")
+    origin = v.get("source_push_from")
+    if origin is None:
+        errs.append("a Zixi push source needs Push from: the source it carries")
+        return
+    if origin == v.get("source"):
+        errs.append("a source can't push itself")
+        return
+    have = zen_sources.get(origin)
+    if have is None:
+        if origin not in sheet_clusters:
+            errs.append(f"Push from “{origin}” isn't a source on this sheet or in ZEN")
+        elif sheet_clusters[origin] == v.get("cluster"):
+            errs.append(f"Push from “{origin}” is on this row's cluster; a push crosses clusters")
+        return  # on the sheet only: the row waits for it
+    if have.get("broadcaster_cluster_id") == eff.get("cluster_id"):
+        errs.append(f"Push from “{origin}” is on this row's cluster; a push crosses clusters")
+    bx = have.get("target_broadcaster_id")
+    if not isinstance(bx, int) or bx <= 0:
+        errs.append(
+            f"Push from “{origin}” isn't on one named broadcaster in ZEN; "
+            "a push needs the broadcaster that sends it"
+        )
+    stream = have.get("stream_id") or have.get("input_id")
+    if not stream:
+        errs.append(f"Push from “{origin}” has no stream ID in ZEN yet")
+    if not errs:
+        eff["push_broadcaster_id"], eff["push_input_id"] = bx, str(stream)
+
+
+def _hold_push_of_broken_sources(parsed: Parsed, paths: list[PathPlan]) -> None:
+    """A Zixi push row waiting for a source that this sheet can't create (every row
+    naming it has errors) would wait forever: make it an error instead."""
+    values = {row.number: row.values for row in parsed.rows["Paths"]}
+    broken: dict[str, int] = {}
+    fine: set[str] = set()
+    for plan in paths:
+        name = values.get(plan.row, {}).get("source")
+        if name is None:
+            continue
+        if plan.errors:
+            broken.setdefault(name, plan.row)
+        else:
+            fine.add(name)
+    for plan in paths:
+        origin = values.get(plan.row, {}).get("source_push_from")
+        if plan.waits and origin in broken and origin not in fine:
+            plan.errors.append(
+                f"its Push from source “{origin}” has errors on Paths row {broken[origin]}"
+            )
 
 
 def _check_demux(

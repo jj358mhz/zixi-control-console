@@ -305,7 +305,8 @@ def test_old_mode_labels_still_read():
     assert [s.body for x in p_old.paths for s in x.steps] == [
         s.body for x in p_new.paths for s in x.steps
     ]
-    assert len(old) == len(wbk.SOURCE_MODES) + len(wbk.TARGET_MODES)
+    # Every old label maps onto a current one (Zixi push came later, so it has none).
+    assert set(old) <= {*wbk.SOURCE_MODES, *wbk.TARGET_MODES} and len(old) == 7
 
 
 def test_mode_labels_say_push_or_pull():
