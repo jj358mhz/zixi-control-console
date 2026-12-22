@@ -5,7 +5,6 @@ from __future__ import annotations
 import io
 
 from app.zen import apply as zapply
-from app.zen import importer as imp
 from app.zen import workbook as wbk
 from tests.test_apply import DEFAULTS as APPLY_DEFAULTS
 from tests.test_apply import apply, inline, posts  # noqa: F401 - inline: fixture
@@ -17,7 +16,7 @@ WEST = {**DEFAULTS, "cluster": "west", "source_broadcaster": "bx-west"}
 
 def origin(**kw):
     """The source on the east cluster that bx-5 pushes west."""
-    return zen_source(500, "SRC-1", **{"stream_id": "SRC-1-acct", **kw})
+    return zen_source(500, "SRC-1", **kw)
 
 
 def push(**kw):
@@ -49,7 +48,7 @@ def test_zixi_push_plans_a_broadcaster_push_source():
     assert src.action == "create"
     body = src.body
     assert body["broadcaster_id"] == 20885  # the origin's broadcaster sends it
-    assert body["input_id"] == "SRC-1-acct"  # the origin's stream ID
+    assert body["input_id"] == "SRC-1"  # the origin's name
     assert body["latency"] == 3000 and body["encryption"] == "auto"
     assert body["broadcaster_cluster_id"] == 99 and body["target_broadcaster_id"] == 30000
     for absent in ("srt_mode", "listening_port", "remote_host", "max_bitrate", "password"):
@@ -58,17 +57,36 @@ def test_zixi_push_plans_a_broadcaster_push_source():
     assert "protocol" not in zapply._body(src, None)  # it only routes the request
 
 
-def test_push_waits_for_a_source_this_workbook_creates():
+def test_push_of_a_source_this_workbook_creates():
     rows = [path(1, source="SRC-1", channel="SRC-1"), push()]
     p = plan(two_clusters(rows))
+    assert p.ok, errors(p)
     by = {x.path: x for x in p.paths}
-    assert by["p1"].action == "create"
-    assert by["west-1"].action == imp.WAITS
-    assert "Push from source SRC-1 is created by this workbook" in by["west-1"].waits
-    # If that source's row can't be created, the push row says so instead of waiting.
+    assert by["p1"].action == "create" and by["west-1"].action == "create"
+    src = by["west-1"].steps[0]
+    # Its broadcaster comes from the origin's row (here its cluster's Defaults: bx-5),
+    # and apply creates the origin first.
+    assert src.body["broadcaster_id"] == 20885 and src.body["input_id"] == "SRC-1"
+    assert src.after == "SRC-1"
+    assert "source_id" not in zapply._body(src, 777)  # not a demux: no source_id
+    # If that source's rows all have errors, the push row says so.
     broken = [path(1, source="SRC-1", channel="SRC-1", source_port=None), push()]
     errs = errors(plan(two_clusters(broken)))
     assert "its Push from source “SRC-1” has errors on Paths row" in errs["west-1"]
+
+
+def test_push_waits_when_the_origins_cluster_is_new():
+    new = {"name": "new-1", "type": "Manual", "tags": "other", "dtls": "Dual mode"}
+    data = wbk.build(
+        {
+            "Clusters": [new],
+            "Defaults": [DEFAULTS, WEST, {**DEFAULTS, "cluster": "new-1"}],
+            "Paths": [path(1, source="SRC-1", channel="SRC-1", cluster="new-1"), push()],
+        }
+    )
+    by = {x.path: x for x in plan(data).paths}
+    assert by["p1"].waits == "cluster new-1 is created by this workbook"
+    assert "on cluster new-1, created by this workbook" in by["west-1"].waits
 
 
 def test_zixi_push_mistakes():
@@ -90,13 +108,28 @@ def test_zixi_push_mistakes():
     assert "Source port is required" not in errs["no-from"]
 
 
-def test_push_needs_a_named_broadcaster_and_a_stream_id_on_the_origin():
+def test_push_needs_the_origin_on_a_named_broadcaster():
     loose = origin(target_broadcaster_id=-1)
     errs = errors(plan(two_clusters([push()]), zen_state(sources=[loose])))
-    assert "isn't on one named broadcaster in ZEN" in errs["west-1"]
-    bare = origin(stream_id=None)
-    errs = errors(plan(two_clusters([push()]), zen_state(sources=[bare])))
-    assert "has no stream ID in ZEN yet" in errs["west-1"]
+    assert "isn't on one named broadcaster" in errs["west-1"]
+    # On the sheet too: a demux origin left on "Prefer primary".
+    rows = [
+        path(1, source="MPTS", channel=None, target=None),
+        path(
+            2,
+            source="SRC-1",
+            channel="SRC-1",
+            source_port=None,
+            source_passphrase=None,
+            source_mode=None,
+            source_demux="MPTS",
+            source_program=1,
+            source_broadcaster="Prefer primary",
+        ),
+        push(),
+    ]
+    errs = errors(plan(two_clusters(rows)))
+    assert "isn't on one named broadcaster" in errs["west-1"]
 
 
 def test_existing_push_source_updates_and_name_clash():
@@ -108,7 +141,7 @@ def test_existing_push_source_updates_and_name_clash():
         srt_mode=None,
         listening_port=None,
         broadcaster_id=1,  # pushed by some other broadcaster
-        input_id="SRC-1-acct",
+        input_id="SRC-1",
         latency=3000,
         target_broadcaster_id=30000,
         broadcaster_cluster_id=99,
@@ -133,7 +166,6 @@ def test_apply_creates_a_zixi_push_source(admin_client, account, zen):
             "name": "SRC-1",
             "type": "srt",
             "srt_mode": "push",
-            "stream_id": "SRC-1-acct",
             "target_broadcaster_id": 70,
             "broadcaster_cluster_id": 7,
         }
@@ -152,7 +184,7 @@ def test_apply_creates_a_zixi_push_source(admin_client, account, zen):
     sent = posts(zen)
     assert [p for p, _ in sent] == ["/sources/broadcasterPush", "/channels/passthrough"]
     body = sent[0][1]
-    assert body["broadcaster_id"] == 70 and body["input_id"] == "SRC-1-acct"
+    assert body["broadcaster_id"] == 70 and body["input_id"] == "SRC-1"
     assert body["encryption"] == "auto" and "protocol" not in body
 
 
@@ -164,7 +196,6 @@ def test_export_writes_zixi_push_rows():
             "type": "srt",
             "srt_mode": "push",
             "listening_port": 40001,
-            "stream_id": "SRC-1-acct",
             "latency": 1000,
             "broadcaster_cluster_id": 7,
         },
@@ -174,7 +205,7 @@ def test_export_writes_zixi_push_rows():
             "type": "zixi_push",
             "protocol": "zixi_push",
             "broadcaster_id": 70,
-            "input_id": "SRC-1-acct",
+            "input_id": "SRC-1",
             "latency": 3000,
             "broadcaster_cluster_id": 8,
         },
@@ -191,3 +222,27 @@ def test_export_writes_zixi_push_rows():
 def test_template_offers_zixi_push_and_the_push_from_column():
     assert PUSH in wbk.LISTS["SourceModes"]
     assert "Push from" in [c.header for c in wbk.SHEETS["Paths"]]
+
+
+def test_apply_creates_the_origin_then_its_push_in_one_run(admin_client, account, zen):
+    zen.lookups["/clusters"].append({"id": 8, "name": "us-west"})
+    zen.lookups["/broadcasters"].append({"id": 80, "name": "bx-2", "broadcaster_cluster_id": 8})
+    west = {**APPLY_DEFAULTS, "cluster": "us-west", "source_broadcaster": "bx-2"}
+    rows = [
+        {"path": "east-1", "cluster": "us-east", "source": "SRC-1", "source_port": 40001},
+        push(cluster="us-west"),
+    ]
+    data = wbk.build({"Paths": rows, "Defaults": [APPLY_DEFAULTS, west]})
+    resp = admin_client.post(
+        "/admin/workbook/plan",
+        data={"account_id": account.id, "workbook": (io.BytesIO(data), "wb.xlsx")},
+        content_type="multipart/form-data",
+    )
+    assert resp.status_code == 200
+    run = apply(admin_client, resp.get_data(as_text=True))
+    assert run.status == "done", run.items
+    sent = [p for p, _ in posts(zen)]
+    assert sent.index("/sources/srtPushListener") < sent.index("/sources/broadcasterPush")
+    body = dict(posts(zen))["/sources/broadcasterPush"]
+    assert body["broadcaster_id"] == 70 and body["input_id"] == "SRC-1"
+    assert "source_id" not in body

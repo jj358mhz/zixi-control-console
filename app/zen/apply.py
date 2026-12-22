@@ -205,7 +205,12 @@ def _body(
         body["resource_tag_ids"] = sorted({i for i in real if i is not None})
     if step.kind == "broadcaster" and dep_id is not None:
         body["broadcaster_cluster_id"] = dep_id
-    if step.kind == "source" and step.after is not None and dep_id is not None:
+    if (
+        step.kind == "source"
+        and step.after is not None
+        and dep_id is not None
+        and body.get("protocol") == "demux"
+    ):
         body["source_id"] = dep_id  # the MPTS source, new or existing
     if step.kind == "channel":
         body["sources"] = [{"source_id": dep_id, "primary": True}]

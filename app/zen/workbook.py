@@ -387,8 +387,8 @@ SHEETS: dict[str, list[Column]] = {
         Column(
             "source_push_from",
             "Push from",
-            "Zixi push only: the source, on another cluster, whose broadcaster pushes it here. "
-            "It must be in ZEN first: plan again after the apply that creates it.",
+            "Zixi push only: the source, on another cluster, whose broadcaster pushes it here: "
+            "on this sheet or in ZEN, on one named broadcaster.",
             width=26,
         ),
         Column("notes", "Notes", "Free text; the console ignores it.", width=30),
@@ -755,8 +755,8 @@ GUIDE = [
     (
         f"'{SOURCE_ZIXI_PUSH}' = another ZEN broadcaster pushes the source named in Push from "
         "(on a different cluster) to this cluster, encrypted with DTLS. The sending broadcaster "
-        "opens the connection. No port, host or passphrase. Push from must already be in ZEN, "
-        "so plan again after the apply that creates it.",
+        "(Push from's own) opens the connection. No port, host or passphrase. A Push from on "
+        "this sheet is created first, in the same apply.",
         None,
     ),
     (
@@ -1104,15 +1104,13 @@ def _source_cells(
     bx_names: dict[int, str],
     pid_names: dict[int, str],
     source_names: dict[int, str] | None = None,
-    stream_names: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """A source's Paths cells, whatever kind of path row it's on. `stream_names` maps
-    each source's stream ID to its name, for a Zixi push source's Push from."""
+    """A source's Paths cells, whatever kind of path row it's on."""
     family = source_family(src)
     if family == "demux":
         return _demux_cells(src, cluster_names, bx_names, source_names or {})
     if family == ZIXI_PUSH:
-        return _push_cells(src, cluster_names, bx_names, pid_names, stream_names or {})
+        return _push_cells(src, cluster_names, bx_names, pid_names)
     if family in IP_MODES:
         mode = SOURCE_UDP if family == "udp" else SOURCE_RTP
     elif family == ZIXI_PULL:
@@ -1152,7 +1150,6 @@ def _push_cells(
     cluster_names: dict[int, str],
     bx_names: dict[int, str],
     pid_names: dict[int, str],
-    stream_names: dict[str, str],
 ) -> dict[str, Any]:
     """A Zixi push source's Paths cells: where it comes from, no ports or host."""
     bx = src.get("target_broadcaster_id")
@@ -1170,7 +1167,7 @@ def _push_cells(
         ),
         "source_latency": src.get("latency"),
         "source_pid_mapping": pid_names.get(pid, f"#{pid}") if pid else None,
-        "source_push_from": stream_names.get(str(stream), f"stream {stream}") if stream else None,
+        "source_push_from": str(stream) if stream else None,  # input_id: the source's name
         "tags": _tag_names(src),
         "source_id": src.get("id"),
     }
@@ -1225,9 +1222,6 @@ def export_rows(
     pid_names = _names(lookups.get("pid_mapping_profiles", []))
     by_source = {s["id"]: s for s in sources if s.get("id") is not None}
     source_names = {i: str(s.get("name")) for i, s in by_source.items()}
-    stream_names = {
-        str(s["stream_id"]): str(s.get("name")) for s in by_source.values() if s.get("stream_id")
-    }
     by_channel = {c["id"]: c for c in channels if c.get("id") is not None}
 
     paths: list[dict[str, Any]] = []
@@ -1297,9 +1291,7 @@ def export_rows(
             {
                 "path": ch.get("name"),
                 "notes": notes,
-                **_source_cells(
-                    src, cluster_names, bx_names, pid_names, source_names, stream_names
-                ),
+                **_source_cells(src, cluster_names, bx_names, pid_names, source_names),
                 "channel": ch.get("name"),
                 "channel_broadcaster": next(
                     (
@@ -1324,7 +1316,7 @@ def export_rows(
         full.append(
             {
                 "path": s.get("name"),
-                **_source_cells(s, cluster_names, bx_names, pid_names, source_names, stream_names),
+                **_source_cells(s, cluster_names, bx_names, pid_names, source_names),
             }
         )
 
