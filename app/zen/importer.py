@@ -26,6 +26,7 @@ from app.zen.workbook import (
     DEFAULTED,
     FIRST_ROW,
     IP_MODES,
+    LEGACY_MODE_LABELS,
     LISTENING_MODES,
     SHEETS,
     SOURCE_BROADCASTER_CHOICES,
@@ -171,6 +172,9 @@ def convert(col: Column, raw: Any) -> tuple[Any, str | None]:
             return v, None
         if col.choices == "YesNo":
             return _as_yes_no(value), None
+        if col.choices in LEGACY_MODE_LABELS:
+            text = _as_text(value)
+            return LEGACY_MODE_LABELS[col.choices].get(text, text), None
     except (TypeError, ValueError):
         what = {"number": "a number", "int": "a whole number", "zen_id": "a whole number"}
         return None, f"{col.header}: “{value}” isn't {what.get(col.kind, 'Yes or No')}"

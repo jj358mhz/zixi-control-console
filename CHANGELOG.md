@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.63] - 2026-12-22
+
+### ✨ Changed
+- **Workbook SRT mode labels say PUSH or PULL.** Each Source and Target SRT
+  mode now names the flow and who opens the connection, e.g. "Listener (PUSH:
+  sender calls Zixi)" and "Caller (PUSH: Zixi calls receiver)". The Guide sheet
+  explains how ZEN's push/pull relates to SRT's Caller and Listener. Workbooks
+  with the old labels ("Listener (sender calls in)" and so on) still read and
+  plan exactly as before; export writes the new ones. The mode columns are
+  wider to fit.
+
 ## [0.0.62] - 2026-12-18
 
 ### 🐛 Fixed
