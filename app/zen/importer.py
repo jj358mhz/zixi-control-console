@@ -830,7 +830,9 @@ def _plan_source(eff: dict, current: dict | None, res: _Resolver, errs: list[str
         _cmp(step, "Remote host", current.get("remote_host"), body["remote_host"])
         _cmp(step, "Remote port", current.get("remote_port"), body["remote_port"])
     if "input_id" in body:
-        _cmp(step, "Stream ID", current.get("input_id"), body["input_id"])
+        _cmp(
+            step, "Push from" if pushed else "Stream ID", current.get("input_id"), body["input_id"]
+        )
     _cmp(
         step,
         "Multicast group",
@@ -1591,11 +1593,11 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
     # Every source the sheet names, and whether its row demuxes: a demux source's
     # MPTS source may sit on a later row.
     sheet_sources: dict[str, bool] = {}
-    sheet_clusters: dict[str, str | None] = {}  # each source's cluster, for Push from
+    sheet_rows: dict[str, dict] = {}  # each source's first row, for Push from
     for row in parsed.rows["Paths"]:
         name = row.values.get("source")
         if name is not None:
-            sheet_clusters.setdefault(name, row.values.get("cluster"))
+            sheet_rows.setdefault(name, row.values)
             sheet_sources[name] = sheet_sources.get(name, False) or bool(
                 row.values.get("source_demux")
             )
@@ -1685,12 +1687,9 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
         if pid is not None and not SCTE35_PID_MIN <= pid <= SCTE35_PID_MAX:
             errs.append(f"SCTE-35 PID must be {SCTE35_PID_MIN}–{SCTE35_PID_MAX}")
         if not demux and SOURCE_MODES.get(eff.get("source_mode")) == ZIXI_PUSH and not errs:
-            _check_push(v, eff, sheet_clusters, sources, res, errs)
-            if not errs and eff.get("push_broadcaster_id") is None:
-                plan.waits = (
-                    f"its Push from source {v['source_push_from']} is created by this "
-                    "workbook; plan again after applying it"
-                )
+            waits = _check_push(v, eff, sheet_rows, sources, defaults, new_bx, res, errs)
+            if waits and not errs:
+                plan.waits = waits
                 continue
         if errs:
             continue
@@ -1729,6 +1728,9 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
             seen["source"][eff["source"]] = (row.number, eff, src)
         else:
             src = src_real = _plan_source(eff, sources.get(eff["source"]), res, step_errs)
+            origin = v.get("source_push_from")
+            if src.body.get("protocol") == ZIXI_PUSH and origin not in sources:
+                src.after = origin  # apply creates the source it carries first
             seen["source"][eff["source"]] = (row.number, eff, src)
         source_mode = None if demux else SOURCE_MODES[eff["source_mode"]]
         if "source" not in shared and source_mode in LISTENING_MODES:
@@ -1789,7 +1791,6 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
         errs.extend(step_errs)
 
     _hold_demux_of_broken_mpts(parsed, paths, sources, listeners)
-    _hold_push_of_broken_sources(parsed, paths)
     paths.extend(
         _plan_targets_sheet(
             parsed,
@@ -1844,9 +1845,10 @@ def make_plan(parsed: Parsed, zen: ZenState, account: str) -> Plan:
 def _hold_demux_of_broken_mpts(
     parsed: Parsed, paths: list[PathPlan], sources: dict[str, dict], listeners: list[_Listener]
 ) -> None:
-    """A demux row whose MPTS source is only on this sheet, on rows that all have errors,
-    can't be created: apply would send it without the MPTS. Mark it, and every row that
-    shares its source, so the plan says so instead of apply failing."""
+    """A demux row whose MPTS source, or a Zixi push row whose Push from source, is only
+    on this sheet, on rows that all have errors, can't be created: apply would send it
+    without that source. Mark it, and every row that shares its source, so the plan says
+    so instead of apply failing."""
     values = {row.number: row.values for row in parsed.rows["Paths"]}
     by_source: dict[str, list[PathPlan]] = {}
     for plan in paths:
@@ -1861,13 +1863,14 @@ def _hold_demux_of_broken_mpts(
     held: set[int] = set()
     for plan in paths:
         v = values.get(plan.row, {})
-        mpts = v.get("source_demux")
+        mpts = v.get("source_demux") or v.get("source_push_from")
         if plan.errors or mpts not in broken:
             continue
+        what = "MPTS source" if v.get("source_demux") else "Push from source"
         for other in by_source.get(v.get("source"), [plan]):
             if other.errors:
                 continue
-            other.errors.append(f"its MPTS source “{mpts}” has errors on Paths row {broken[mpts]}")
+            other.errors.append(f"its {what} “{mpts}” has errors on Paths row {broken[mpts]}")
             held.update(id(st) for st in other.steps)
             other.steps = []
     listeners[:] = [item for item in listeners if id(item.step) not in held]
@@ -2012,67 +2015,54 @@ def _plan_targets_sheet(
 def _check_push(
     v: dict[str, Any],
     eff: dict[str, Any],
-    sheet_clusters: dict[str, str | None],
+    sheet_rows: dict[str, dict],
     zen_sources: dict[str, dict],
+    defaults: dict[str, dict],
+    new_bx: set[str],
     res: _Resolver,
     errs: list[str],
-) -> None:
-    """A Zixi push row: the source it carries is on another cluster and, once in ZEN,
-    pinned to one broadcaster with a stream ID. Sets eff["push_broadcaster_id"] and
-    eff["push_input_id"]; leaves them None while this workbook still creates the source."""
-    eff["push_broadcaster_id"] = eff["push_input_id"] = None
+) -> str | None:
+    """A Zixi push row: the source it carries (Push from) is on another cluster, on one
+    named broadcaster, the one that sends it. Sets eff["push_broadcaster_id"] and
+    eff["push_input_id"] (the source's name). Returns why the row waits, if it must:
+    that source's cluster or broadcaster is created by this workbook."""
+    eff["push_broadcaster_id"] = None
+    eff["push_input_id"] = origin = v.get("source_push_from")
     given = [c.header for c in SHEETS["Paths"] if c.key in _NOT_FOR_PUSH and v.get(c.key)]
     if given:
         errs.append("a Zixi push source takes no " + ", ".join(given) + "; leave them blank")
-    origin = v.get("source_push_from")
     if origin is None:
         errs.append("a Zixi push source needs Push from: the source it carries")
-        return
+        return None
     if origin == v.get("source"):
         errs.append("a source can't push itself")
-        return
+        return None
     have = zen_sources.get(origin)
-    if have is None:
-        if origin not in sheet_clusters:
-            errs.append(f"Push from “{origin}” isn't a source on this sheet or in ZEN")
-        elif sheet_clusters[origin] == v.get("cluster"):
-            errs.append(f"Push from “{origin}” is on this row's cluster; a push crosses clusters")
-        return  # on the sheet only: the row waits for it
-    if have.get("broadcaster_cluster_id") == eff.get("cluster_id"):
+    if have is not None:
+        cluster_id, bx = have.get("broadcaster_cluster_id"), have.get("target_broadcaster_id")
+    elif origin in sheet_rows:
+        o = sheet_rows[origin]
+        d = defaults.get(o.get("cluster")) or {}
+        if d.get("waits"):
+            return f"its Push from source {origin} is on cluster {o.get('cluster')}, created by this workbook"
+        bx_name = o.get("source_broadcaster") or d.get("source_broadcaster")
+        if bx_name in new_bx:
+            return f"its Push from source {origin} is on broadcaster {bx_name}, created by this workbook"
+        cluster_id = d.get("cluster_id")
+        bx = res.broadcaster(bx_name, cluster_id, []) if bx_name else None
+    else:
+        errs.append(f"Push from “{origin}” isn't a source on this sheet or in ZEN")
+        return None
+    if cluster_id is not None and cluster_id == eff.get("cluster_id"):
         errs.append(f"Push from “{origin}” is on this row's cluster; a push crosses clusters")
-    bx = have.get("target_broadcaster_id")
     if not isinstance(bx, int) or bx <= 0:
         errs.append(
-            f"Push from “{origin}” isn't on one named broadcaster in ZEN; "
+            f"Push from “{origin}” isn't on one named broadcaster; "
             "a push needs the broadcaster that sends it"
         )
-    stream = have.get("stream_id") or have.get("input_id")
-    if not stream:
-        errs.append(f"Push from “{origin}” has no stream ID in ZEN yet")
-    if not errs:
-        eff["push_broadcaster_id"], eff["push_input_id"] = bx, str(stream)
-
-
-def _hold_push_of_broken_sources(parsed: Parsed, paths: list[PathPlan]) -> None:
-    """A Zixi push row waiting for a source that this sheet can't create (every row
-    naming it has errors) would wait forever: make it an error instead."""
-    values = {row.number: row.values for row in parsed.rows["Paths"]}
-    broken: dict[str, int] = {}
-    fine: set[str] = set()
-    for plan in paths:
-        name = values.get(plan.row, {}).get("source")
-        if name is None:
-            continue
-        if plan.errors:
-            broken.setdefault(name, plan.row)
-        else:
-            fine.add(name)
-    for plan in paths:
-        origin = values.get(plan.row, {}).get("source_push_from")
-        if plan.waits and origin in broken and origin not in fine:
-            plan.errors.append(
-                f"its Push from source “{origin}” has errors on Paths row {broken[origin]}"
-            )
+    elif not errs:
+        eff["push_broadcaster_id"] = bx
+    return None
 
 
 def _check_demux(

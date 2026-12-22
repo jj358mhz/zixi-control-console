@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.65] - 2026-12-22
+
+### 🐛 Fixed
+- **Zixi push sources now send the source's name as `input_id`**, which is
+  what `POST /sources/broadcasterPush` wants (confirmed by Zixi), not its
+  stream ID. So a push row no longer waits for its Push from source to be in
+  ZEN: the sending broadcaster comes from that source's row on this sheet
+  (its Source broadcaster, or its cluster's default), and apply creates the
+  source first, then the push, in one run. A row still waits if that source's
+  cluster or broadcaster is created by this workbook. A Push from source whose
+  rows all have errors makes the push row an error, as for demux.
+
 ## [0.0.64] - 2026-12-22
 
 ### ✨ Added
