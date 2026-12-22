@@ -76,7 +76,7 @@ def test_push_of_a_source_this_workbook_creates():
 
 
 def test_push_waits_when_the_origins_cluster_is_new():
-    new = {"name": "new-1", "type": "Manual", "tags": "wma", "dtls": "Dual mode"}
+    new = {"name": "new-1", "type": "Manual", "tags": "other", "dtls": "Dual mode"}
     data = wbk.build(
         {
             "Clusters": [new],
