@@ -287,6 +287,32 @@ def test_mode_rules():
     assert all(x.action == imp.ERROR for x in p.paths)
 
 
+def test_old_mode_labels_still_read():
+    """Workbooks exported before the labels said push/pull plan exactly as before."""
+    rows = [
+        path(1),
+        path(2, source_mode=C_SRC, source_host="10.0.0.9", target_mode=C_TGT, target_host="h"),
+        path(3, source_mode=wbk.SOURCE_UDP, source_passphrase=None),
+    ]
+    old = {new: old for m in wbk.LEGACY_MODE_LABELS.values() for old, new in m.items()}
+
+    def aged(row):
+        return {k: old.get(v, v) if k.endswith("_mode") else v for k, v in row.items()}
+
+    p_new = plan(book(rows))
+    p_old = plan(book([aged(r) for r in rows], defaults=(aged(DEFAULTS),)))
+    assert p_old.problems == [] and p_old.ok
+    assert [s.body for x in p_old.paths for s in x.steps] == [
+        s.body for x in p_new.paths for s in x.steps
+    ]
+    assert len(old) == len(wbk.SOURCE_MODES) + len(wbk.TARGET_MODES)
+
+
+def test_mode_labels_say_push_or_pull():
+    for label in (*wbk.SOURCE_MODES, *wbk.TARGET_MODES):
+        assert label.endswith((" / PUSH", " / PULL")), label
+
+
 def test_required_and_duplicate_rows():
     p = plan(book([path(1), path(1, source="X", channel="X"), {"path": "p9", "cluster": "east"}]))
     by = {x.row: x for x in p.paths}

@@ -37,13 +37,29 @@ MAX_ROWS = 5000  # how far down dropdowns reach
 
 # ---- dropdown values -------------------------------------------------------------
 
-SOURCE_LISTENER = "Listener (sender calls in)"
-SOURCE_CALLER = "Caller (Zixi pulls)"
-SOURCE_UDP = "UDP (sender sends in)"
-SOURCE_RTP = "RTP (sender sends in)"
-SOURCE_ZIXI_PULL = "Zixi pull (Zixi pulls)"
-TARGET_LISTENER = "Listener (receiver pulls)"
-TARGET_CALLER = "Caller (Zixi pushes)"
+# Each label is the SRT role on Zixi's side / ZEN's push or pull. PUSH: the side that has
+# the stream opens the connection; PULL: the side that wants it does.
+SOURCE_LISTENER = "Listener / PUSH"
+SOURCE_CALLER = "Caller / PULL"
+SOURCE_UDP = "UDP / PUSH"
+SOURCE_RTP = "RTP / PUSH"
+SOURCE_ZIXI_PULL = "Zixi pull / PULL"
+TARGET_LISTENER = "Listener / PULL"
+TARGET_CALLER = "Caller / PUSH"
+# Labels older workbooks carry; read as today's.
+LEGACY_MODE_LABELS = {
+    "SourceModes": {
+        "Listener (sender calls in)": SOURCE_LISTENER,
+        "Caller (Zixi pulls)": SOURCE_CALLER,
+        "UDP (sender sends in)": SOURCE_UDP,
+        "RTP (sender sends in)": SOURCE_RTP,
+        "Zixi pull (Zixi pulls)": SOURCE_ZIXI_PULL,
+    },
+    "TargetModes": {
+        "Listener (receiver pulls)": TARGET_LISTENER,
+        "Caller (Zixi pushes)": TARGET_CALLER,
+    },
+}
 
 # Each list's values, and how they map onto the API.
 # srt_mode for SRT; the protocol for an IP (udpRtp) or Zixi pull source.
@@ -133,7 +149,7 @@ SHEETS: dict[str, list[Column]] = {
         Column(
             "source_mode",
             "Source SRT mode",
-            "How the source receives.",
+            "PUSH: the sender calls Zixi (Listener) or sends to it (UDP, RTP). PULL: Zixi calls out.",
             True,
             "SourceModes",
             width=26,
@@ -167,7 +183,12 @@ SHEETS: dict[str, list[Column]] = {
             choices="ChannelBroadcasters",
         ),
         Column(
-            "target_mode", "Target SRT mode", "How the target sends.", True, "TargetModes", width=26
+            "target_mode",
+            "Target SRT mode",
+            "PULL: the receiver calls Zixi. PUSH: Zixi calls the receiver.",
+            True,
+            "TargetModes",
+            width=26,
         ),
         Column("target_latency", "Target latency (ms)", "SRT latency, ms.", True, kind="int"),
         Column("target_encryption", "Target encryption", "Blank: none.", choices="Encryptions"),
@@ -207,7 +228,7 @@ SHEETS: dict[str, list[Column]] = {
         Column(
             "source_mode",
             "Source SRT mode",
-            "Blank: the cluster's default.",
+            "PUSH: the sender calls Zixi (Listener) or sends to it (UDP, RTP). PULL: Zixi calls out. Blank: the cluster's default.",
             choices="SourceModes",
             width=26,
         ),
@@ -266,7 +287,7 @@ SHEETS: dict[str, list[Column]] = {
         Column(
             "target_mode",
             "Target SRT mode",
-            "Blank: the cluster's default.",
+            "PULL: the receiver calls Zixi. PUSH: Zixi calls the receiver. Blank: the cluster's default.",
             choices="TargetModes",
             width=26,
         ),
@@ -694,6 +715,12 @@ GUIDE = [
     ("Other columns and sheets are allowed: the console ignores them.", None),
     ("", None),
     ("Source and target modes", "h"),
+    (
+        "PUSH: the side that has the stream opens the connection. PULL: the side that wants "
+        "it does. SRT itself only has Caller and Listener; set the far device to the other "
+        "role from Zixi's (a Listener row means the device is the Caller).",
+        None,
+    ),
     (
         f"Source: '{SOURCE_LISTENER}' = ZEN listens on Source port. "
         f"'{SOURCE_CALLER}' = ZEN calls Source remote host : Source port.",
