@@ -310,7 +310,7 @@ def test_old_mode_labels_still_read():
 
 def test_mode_labels_say_push_or_pull():
     for label in (*wbk.SOURCE_MODES, *wbk.TARGET_MODES):
-        assert "PUSH:" in label or "PULL:" in label, label
+        assert label.endswith((" / PUSH", " / PULL")), label
 
 
 def test_required_and_duplicate_rows():
