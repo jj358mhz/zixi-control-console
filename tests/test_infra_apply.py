@@ -12,14 +12,14 @@ from app.zen import workbook as wbk
 from tests.test_apply import DEFAULTS, apply, posts
 
 NEW_CLUSTER = {
-    "name": "MXC-NEW",
+    "name": "NEW-1",
     "type": "Manual",
     "tags": "ops",
     "dtls": "Dual mode",
 }
 NEW_BX = {
-    "cluster": "MXC-NEW",
-    "name": "mxc-bx-1",
+    "cluster": "NEW-1",
+    "name": "new-bx-1",
     "public_ip": "203.0.113.20",
     "private_ip": "10.0.0.20",
     "api_user": "admin",
@@ -71,12 +71,12 @@ def test_new_manual_cluster_body_and_defaults():
     assert c.action == "create" and p.ok
     body = c.steps[0].body
     assert body == {
-        "name": "MXC-NEW",
+        "name": "NEW-1",
         "resource_tag_ids": [3],
         "dtls": 1,
         "auth_mode": "zen",
         "http_streaming_port": 7777,
-        "dns_prefix": "mxc-new",
+        "dns_prefix": "new-1",
     }
 
 
@@ -176,9 +176,9 @@ def test_broadcaster_rules():
         )
     )
     by = infra(p)
-    assert by["mxc-bx-1"].action == "create"
-    assert by["mxc-bx-1"].steps[0].body["broadcaster_cluster_id"] is None  # filled at apply
-    assert by["mxc-bx-1"].steps[0].body["remote_access_key_id"] == 5
+    assert by["new-bx-1"].action == "create"
+    assert by["new-bx-1"].steps[0].body["broadcaster_cluster_id"] is None  # filled at apply
+    assert by["new-bx-1"].steps[0].body["remote_access_key_id"] == 5
     assert "API user is required" in " ".join(by["no-creds"].errors)
     assert "SSH key “nope” isn't in ZEN" in " ".join(by["bad-key"].errors)
     assert "cluster “GHOST” isn't in ZEN" in " ".join(by["orphan"].errors)
@@ -209,11 +209,11 @@ def test_existing_broadcaster_updates_and_cant_move():
 
 
 def test_paths_on_a_new_cluster_wait():
-    path = {"path": "p1", "cluster": "MXC-NEW", "source": "S1", "source_port": 40001}
-    d = {**DEFAULTS, "cluster": "MXC-NEW", "source_broadcaster": "mxc-bx-1"}
+    path = {"path": "p1", "cluster": "NEW-1", "source": "S1", "source_port": 40001}
+    d = {**DEFAULTS, "cluster": "NEW-1", "source_broadcaster": "new-bx-1"}
     p = plan(book([NEW_CLUSTER], [NEW_BX], [path], [d]))
     (only,) = p.paths
-    assert only.action == "waits" and "MXC-NEW is created by this workbook" in only.waits
+    assert only.action == "waits" and "NEW-1 is created by this workbook" in only.waits
     assert p.ok and p.waiting == 1
 
 
@@ -244,12 +244,12 @@ def upload(client, account, data):
 
 
 def test_apply_creates_cluster_then_broadcaster(admin_client, account, zen):
-    path = {"path": "p1", "cluster": "MXC-NEW", "source": "S1", "source_port": 40001}
-    d = {**DEFAULTS, "cluster": "MXC-NEW", "tags": "ops", "source_broadcaster": "mxc-bx-1"}
+    path = {"path": "p1", "cluster": "NEW-1", "source": "S1", "source_port": 40001}
+    d = {**DEFAULTS, "cluster": "NEW-1", "tags": "ops", "source_broadcaster": "new-bx-1"}
     html = upload(admin_client, account, book([NEW_CLUSTER], [NEW_BX], [path], [d]))
     flat = " ".join(html.split())
     assert "· create 1 cluster<" in flat and "· create 1 broadcaster<" in flat
-    assert "Waits: cluster MXC-NEW is created by this workbook" in flat
+    assert "Waits: cluster NEW-1 is created by this workbook" in flat
     run = apply(admin_client, html)
     assert run.status == "done" and run.counts == {"created": 2}
     sent = posts(zen)
@@ -325,7 +325,7 @@ def test_broadcaster_keys_are_ssh_keys_not_remote_access_profiles(account, zen):
     assert [k["name"] for k in zen_state.remote_access] == ["bx-tunnel"]
     bxs = [NEW_BX, {**NEW_BX, "name": "profile-name", "remote_access": "bx-profile"}]
     by = infra(plan(book([NEW_CLUSTER], bxs), zen_state))
-    assert by["mxc-bx-1"].steps[0].body["remote_access_key_id"] == 5
+    assert by["new-bx-1"].steps[0].body["remote_access_key_id"] == 5
     assert "SSH key “bx-profile” isn't in ZEN" in " ".join(by["profile-name"].errors)
 
 
@@ -375,7 +375,7 @@ def test_a_part_without_what_it_needs_is_skipped_with_the_reason(admin_client, a
     run = db.session.get(ApplyRun, int(resp.headers["Location"].rstrip("/").split("/")[-1]))
     assert posts(zen) == []
     (item,) = run.items
-    assert item.outcome == "skipped" and "cluster MXC-NEW isn't in this apply" in item.message
+    assert item.outcome == "skipped" and "cluster NEW-1 isn't in this apply" in item.message
 
 
 def test_a_blocked_part_cant_be_ticked_or_applied(admin_client, account, zen):

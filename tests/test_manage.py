@@ -24,7 +24,7 @@ def form_data(values: dict, **extra) -> MultiDict:
 
 
 FILE_SOURCE = {
-    "name": "broadview-csl-1",
+    "name": "feed-loop-1",
     "broadcaster_cluster_id": "7",
     "target_broadcaster_id": "70",
     "input_id": "loop.ts",
@@ -151,14 +151,14 @@ def test_lookup_failure_falls_back_to_ids(admin_client, account, zen):
 def test_create_review_then_confirm(admin_client, account, zen):
     data = form_data(FILE_SOURCE | {"outputs_password": "s3cret"}, account=str(account.id))
     review = admin_client.post("/new/source/fileLocal", data=data).get_data(as_text=True)
-    assert "broadview-csl-1" in review and "loop.ts" in review
+    assert "feed-loop-1" in review and "loop.ts" in review
     assert "s3cret" not in review.split("<form")[0]  # masked in the table
     assert not any(c[0] == "POST" and c[1] == "/sources/fileLocal" for c in zen.calls)
 
     data["step"] = "confirm"
     resp = admin_client.post("/new/source/fileLocal", data=data)
     method, path, body = zen.calls[[c[1] for c in zen.calls].index("/sources/fileLocal")]
-    assert body["name"] == "broadview-csl-1" and body["protocol"] == "file"
+    assert body["name"] == "feed-loop-1" and body["protocol"] == "file"
     assert body["outputs_password"] == "s3cret" and body["resource_tag_ids"] == [3, 4]
     new = obj("source", 501)
     assert resp.status_code == 302 and resp.headers["Location"].endswith(f"/objects/{new.id}")

@@ -836,11 +836,11 @@ def test_targets_start_on_a_feeds_channel():
     slicers = [
         path(
             n,
-            path=f"slce{n}",
+            path=f"out{n}",
             source="SRC-1",
             source_port=40001,
             channel="SRC-1-CH",
-            target=f"SLCE{n}",
+            target=f"OUT{n}",
         )
         for n in (1, 2)
     ]

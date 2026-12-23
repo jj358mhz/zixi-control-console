@@ -40,7 +40,7 @@ ROWS = [
         "source": "ABC-IN",
         "source_port": 40005,
         "channel": "ABC-CH",
-        "target": "SLCE001",
+        "target": "OUT001",
         "target_port": 45005,
         "target_passphrase": "slicer-pass-secret",
     },
@@ -50,7 +50,7 @@ ROWS = [
         "source": "ABC-IN",
         "source_port": 40005,
         "channel": "ABC-CH",
-        "target": "SLCE002",
+        "target": "OUT002",
         "target_port": 45010,
         "target_passphrase": "slicer-pass-secret",
     },
@@ -117,7 +117,7 @@ def test_apply_creates_in_dependency_order(admin_client, account, zen):
     assert {b["passthrough_channel_id"] for _, b in sent[3:]} == {ids["ABC-CH"]}
     assert sent[3][1]["password"] == "slicer-pass-secret"
     # The rows' ids, for the download; the source-only row has no channel or target.
-    assert run.rows["4"] == [ids["ABC-IN"], ids["ABC-CH"], ids["SLCE001"]]
+    assert run.rows["4"] == [ids["ABC-IN"], ids["ABC-CH"], ids["OUT001"]]
     assert run.rows["6"] == [ids["CBS-IN"], None, None]
 
 
@@ -161,7 +161,7 @@ def test_a_failed_source_skips_what_depends_on_it(admin_client, account, zen):
     by = {i.name: i for i in run.items}
     assert by["ABC-IN"].outcome == "failed" and "Port in use" in by["ABC-IN"].message
     assert by["ABC-CH"].outcome == "skipped" and "source ABC-IN failed" in by["ABC-CH"].message
-    assert by["SLCE001"].outcome == "skipped" and by["CBS-IN"].outcome == "created"
+    assert by["OUT001"].outcome == "skipped" and by["CBS-IN"].outcome == "created"
     page = admin_client.get(f"/admin/workbook/runs/{run.id}").get_data(as_text=True)
     assert "Done, with problems" in page and "applying again only does the rest" in page
 
@@ -185,7 +185,7 @@ def test_download_fills_zen_ids(admin_client, account, zen):
     ws = load_workbook(io.BytesIO(resp.data))["Paths"]
     cols = {c.value: c.column for c in ws[1]}
     ids = {i.name: i.zen_id for i in run.items}
-    assert ws.cell(4, cols["ZEN target ID"]).value == ids["SLCE001"]
+    assert ws.cell(4, cols["ZEN target ID"]).value == ids["OUT001"]
     assert ws.cell(6, cols["ZEN source ID"]).value == ids["CBS-IN"]
     assert ws.cell(6, cols["ZEN channel ID"]).value is None
 
@@ -233,7 +233,7 @@ def test_turning_encryption_off_is_refused_in_the_plan(admin_client, account, ze
     )
     zen.channels["delivery"].append(channel(61, "ABC-CH", source_id=60))
     zen.targets["srt"].append(
-        target(62, "SLCE001", channel_id=61, pull_mode=1, port=45005, encryption="aes256")
+        target(62, "OUT001", channel_id=61, pull_mode=1, port=45005, encryption="aes256")
     )
     from app.zen.sync import sync_account
 

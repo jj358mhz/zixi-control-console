@@ -12,7 +12,7 @@ from tests.conftest import login
 CLUSTERS = [
     {
         "id": 7,
-        "name": "MXC",
+        "name": "EDGE",
         "generalStatus": "good",
         "region": "",
         "api_password": "s3cret-api",
@@ -85,10 +85,10 @@ def build(sources, channels=(), targets=()):
 
 def test_clusters_broadcasters_and_where():
     page = build([])
-    mxc, aws = sorted(page.clusters, key=lambda c: c.name, reverse=True)
-    assert (mxc.name, mxc.where, aws.where) == ("MXC", "Manual", "AWS · us-east-1")
+    edge, aws = sorted(page.clusters, key=lambda c: c.name, reverse=True)
+    assert (edge.name, edge.where, aws.where) == ("EDGE", "Manual", "AWS · us-east-1")
     assert aws.input_limit == 900
-    b1, b2 = mxc.broadcasters
+    b1, b2 = edge.broadcasters
     assert (b1.cpu, b1.ram, b1.inputs, b1.outputs) == (37.4, 61, 2, 0) and not b1.backup
     assert b2.status == "bad" and b2.backup and b2.maintenance and b2.cpu is None
 
@@ -112,15 +112,15 @@ def test_ports_per_broadcaster_with_multicast_and_clashes():
             },
         ]
     )
-    mxc = next(c for c in page.clusters if c.name == "MXC")
-    b1, b2 = mxc.broadcasters
+    edge = next(c for c in page.clusters if c.name == "EDGE")
+    b1, b2 = edge.broadcasters
     assert [(p.port, p.group, p.what, p.clash) for p in b1.ports] == [
         (5000, "239.1.1.1", "UDP", False),
         (5000, "239.1.1.2", "UDP", False),
         (40005, None, "SRT listener", True),
         (40005, None, "UDP", True),
     ]
-    assert [p.ref.name for p in b2.ports] == ["FOX-IN"] and mxc.clashes == 2 and mxc.bx_ports == 5
+    assert [p.ref.name for p in b2.ports] == ["FOX-IN"] and edge.clashes == 2 and edge.bx_ports == 5
 
 
 def test_feeds_and_cluster_wide_target_ports():
@@ -130,20 +130,20 @@ def test_feeds_and_cluster_wide_target_ports():
         {"id": 11, "name": "CBS-CH", "broadcaster_cluster_id": 7, "sources": [{"source_id": 2}]},
     ]
     targets = [
-        {"id": 100, "name": "SLCE1", "pull_mode": 1, "port": 45005, "passthrough_channel_id": 10},
-        {"id": 101, "name": "SLCE2", "pull_mode": 1, "port": 45005, "passthrough_channel_id": 11},
+        {"id": 100, "name": "SLICER1", "pull_mode": 1, "port": 45005, "passthrough_channel_id": 10},
+        {"id": 101, "name": "SLICER2", "pull_mode": 1, "port": 45005, "passthrough_channel_id": 11},
         {"id": 102, "name": "PUSHER", "pull_mode": 0, "port": 9, "passthrough_channel_id": 10},
     ]
-    mxc = next(c for c in build(sources, channels, targets).clusters if c.name == "MXC")
-    feeds = {f.channel.name: f for f in mxc.feeds}
+    edge = next(c for c in build(sources, channels, targets).clusters if c.name == "EDGE")
+    feeds = {f.channel.name: f for f in edge.feeds}
     assert [s.name for s in feeds["ABC-CH"].sources] == ["ABC-IN"]
-    assert [t.name for t in feeds["ABC-CH"].targets] == ["PUSHER", "SLCE1"]
-    assert feeds["CBS-CH"].targets[0].name == "SLCE2"
-    assert [(p.port, p.ref.name, p.clash) for p in mxc.target_ports] == [
-        (45005, "SLCE1", True),
-        (45005, "SLCE2", True),
+    assert [t.name for t in feeds["ABC-CH"].targets] == ["PUSHER", "SLICER1"]
+    assert feeds["CBS-CH"].targets[0].name == "SLICER2"
+    assert [(p.port, p.ref.name, p.clash) for p in edge.target_ports] == [
+        (45005, "SLICER1", True),
+        (45005, "SLICER2", True),
     ]
-    assert [s.name for s in mxc.loose_sources] == ["SPARE"]
+    assert [s.name for s in edge.loose_sources] == ["SPARE"]
 
 
 # ---- MUX inspect ---------------------------------------------------------------------
@@ -219,7 +219,7 @@ def test_clusters_page_never_shows_secrets(admin_client, account, zen):
     zen.lookups["/clusters"] = CLUSTERS
     zen.lookups["/broadcasters"] = BROADCASTERS
     html = admin_client.get("/clusters").get_data(as_text=True)
-    assert "MXC" in html and "bx-1" in html and "203.0.113.10" in html and "37%" in html
+    assert "EDGE" in html and "bx-1" in html and "203.0.113.10" in html and "37%" in html
     assert "s3cret" not in html
     # Cached: a second view doesn't call ZEN again; Refresh does.
     calls = len(zen.calls)
@@ -344,7 +344,7 @@ LIVE_BX = {
 
 def test_live_broadcaster_fields_are_read_from_where_zen_puts_them():
     page = zc.build(CLUSTERS, [LIVE_BX], [], {"delivery": []}, {})
-    (b,) = next(c for c in page.clusters if c.name == "MXC").broadcasters
+    (b,) = next(c for c in page.clusters if c.name == "EDGE").broadcasters
     assert b.public_ip == "54.158.82.172" and b.private_ip == "10.7.49.83"
     assert (b.inputs, b.outputs) == (8, 8)  # counts, not the empty outputs list
     assert (b.disk, b.in_bps, b.out_bps) == (78.4, 32_006_000, 185_364_000)
