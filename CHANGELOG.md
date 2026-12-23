@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🧹 Changed
+- Tests and two help-text examples use made-up cluster, broadcaster and
+  target names (`EDGE`, `NEW-1`, `new-bx-1`, `OUT001`), per the repo's naming
+  rule. No change to behaviour: the console never depends on name prefixes.
+
 ## [0.0.66] - 2026-12-22
 
 ### 🧹 Changed

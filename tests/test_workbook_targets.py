@@ -28,7 +28,7 @@ def feed(n=1, **kw):
 def out(n, channel="FEED-1-CH", **kw):
     """A slicer's input on the Targets sheet."""
     return {
-        "target": f"SLCE{n:03d}",
+        "target": f"OUT{n:03d}",
         "cluster": "east",
         "channel": channel,
         "target_port": 45000 + 5 * n,
@@ -45,7 +45,7 @@ def test_many_targets_start_on_one_channel_without_repeating_the_source():
     p = plan(book([feed()], [out(1), out(2), out(3)]))
     assert p.ok, [(x.path, x.errors) for x in p.paths]
     rows = [x for x in p.paths if x.sheet == "Targets"]
-    assert [x.path for x in sorted(rows, key=lambda x: x.row)] == ["SLCE001", "SLCE002", "SLCE003"]
+    assert [x.path for x in sorted(rows, key=lambda x: x.row)] == ["OUT001", "OUT002", "OUT003"]
     tg = rows[0].steps[0]
     assert tg.kind == "target" and tg.action == "create"
     assert tg.after == "FEED-1-CH"  # apply creates the channel first
@@ -72,8 +72,8 @@ def test_an_existing_target_stays_on_the_channel_the_router_put_it_on():
     state = zen_state(
         sources=[zen_source(500, "ABC-IN"), zen_source(501, "CBS-IN", listening_port=40002)],
         channels=[zen_channel(600, "ABC-CH", 500), zen_channel(601, "CBS-CH", 501)],
-        # The router has moved SLCE001 to CBS.
-        targets=[zen_target(700, "SLCE001", 601, port=45005)],
+        # The router has moved OUT001 to CBS.
+        targets=[zen_target(700, "OUT001", 601, port=45005)],
     )
     p = plan(book([], [out(1, channel="ABC-CH", target_passphrase=None)]), state)
     tg = p.paths[0].steps[0]
@@ -98,9 +98,9 @@ def test_targets_sheet_mistakes():
         out(1, channel="NOWHERE"),
         out(2, channel="W-CH"),  # in ZEN, but on west
         out(3, target_port=None),
-        out(4, target="SLCE004", target_port=45900),
-        out(5, target="SLCE004", target_port=45905),  # same name again
-        out(6, target_port=45900),  # SLCE004's port, same cluster
+        out(4, target="OUT004", target_port=45900),
+        out(5, target="OUT004", target_port=45905),  # same name again
+        out(6, target_port=45900),  # OUT004's port, same cluster
         out(7, target="ON-PATHS", target_port=45910),
         out(8, cluster="nowhere"),
     ]
@@ -137,9 +137,9 @@ def test_a_target_waits_for_a_channel_on_a_cluster_this_workbook_creates():
     )
     p = plan(data)
     rows = {x.path: x for x in p.paths if x.sheet == "Targets"}
-    # SLCE001 is on east, but its channel is on new-1: that row waits first.
-    assert rows["SLCE001"].waits == "its channel FEED-1-CH waits (Paths row 3)"
-    assert rows["SLCE002"].waits == "cluster new-1 is created by this workbook"
+    # OUT001 is on east, but its channel is on new-1: that row waits first.
+    assert rows["OUT001"].waits == "its channel FEED-1-CH waits (Paths row 3)"
+    assert rows["OUT002"].waits == "cluster new-1 is created by this workbook"
 
 
 def test_old_workbooks_without_a_targets_sheet_still_plan():
@@ -160,7 +160,7 @@ ABC_CH = dict(ABC, channel="ABC-CH")
 
 def slicer(n, **kw):
     return {
-        "target": f"SLCE{n:03d}",
+        "target": f"OUT{n:03d}",
         "cluster": "us-east",
         "channel": "ABC-CH",
         "target_port": 45000 + 5 * n,
@@ -200,7 +200,7 @@ def test_apply_creates_the_channel_then_its_targets(admin_client, account, zen):
     resp = admin_client.get(f"/admin/workbook/runs/{run.id}/workbook.xlsx")
     ws = load_workbook(io.BytesIO(resp.data))["Targets"]
     col = {c.value: c.column for c in ws[1]}["ZEN target ID"]
-    assert [ws.cell(r, col).value for r in (3, 4)] == [ids["SLCE001"], ids["SLCE002"]]
+    assert [ws.cell(r, col).value for r in (3, 4)] == [ids["OUT001"], ids["OUT002"]]
 
     # Planned again, everything is there.
     assert "nothing to apply" in upload(admin_client, account, [ABC_CH], [slicer(1), slicer(2)])
@@ -228,8 +228,8 @@ def test_export_writes_targets_and_plans_back_unchanged():
     srcs = [zen_source(500, "ABC-IN", listening_port=40005)]
     chans = [zen_channel(600, "ABC-CH", 500)]
     tgts = [
-        zen_target(700, "SLCE001", 600, port=45005),
-        zen_target(701, "SLCE002", 600, port=45010),
+        zen_target(700, "OUT001", 600, port=45005),
+        zen_target(701, "OUT002", 600, port=45010),
     ]
     lookups = {
         "clusters": [{"id": 4328, "name": "east"}],
@@ -240,11 +240,11 @@ def test_export_writes_targets_and_plans_back_unchanged():
     (row,) = out_.sheets["Paths"]
     assert (row["source"], row["channel"], row.get("target")) == ("ABC-IN", "ABC-CH", None)
     assert [(t["target"], t["channel"], t["target_port"]) for t in out_.sheets["Targets"]] == [
-        ("SLCE001", "ABC-CH", 45005),
-        ("SLCE002", "ABC-CH", 45010),
+        ("OUT001", "ABC-CH", 45005),
+        ("OUT002", "ABC-CH", 45010),
     ]
     p = plan(wbk.build(out_.sheets), zen_state(sources=srcs, channels=chans, targets=tgts))
     assert p.ok, [(x.path, x.errors) for x in p.paths]
     actions = {(s.kind, s.name): s.action for x in p.paths for s in x.steps}
     assert set(actions.values()) == {"unchanged"}, actions
-    assert ("target", "SLCE002") in actions and not p.not_in_sheet
+    assert ("target", "OUT002") in actions and not p.not_in_sheet

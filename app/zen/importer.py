@@ -1232,7 +1232,7 @@ def _knows_profile(cluster: dict[str, Any]) -> bool:
 
 
 def dns_slug(name: str) -> str:
-    """A DNS-safe prefix from a cluster name: MXC-INGEST-001 → mxc-ingest-001."""
+    """A DNS-safe prefix from a cluster name: EDGE-INGEST-001 → edge-ingest-001."""
     import re
 
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:63]

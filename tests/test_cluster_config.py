@@ -117,7 +117,7 @@ def test_users_without_the_account_get_404(client, account, make_user):
 
 def _new(**over):
     data = {
-        "f:name": "MXC-INGEST-009",
+        "f:name": "EDGE-INGEST-009",
         "f:resource_tag_ids": ["3"],
         "f:auth_mode": "zen",
         "f:dtls": "0",
@@ -132,8 +132,8 @@ def test_create_reviews_then_posts(admin_client, account, zen):
     assert "Global password" in form and "ops (#3)" in form and "Clear only" in form
 
     review = admin_client.post("/clusters/new", data=_new()).get_data(as_text=True)
-    assert "Create manual cluster MXC-INGEST-009" in review
-    assert "mxc-ingest-009" in review  # DNS prefix made from the name
+    assert "Create manual cluster EDGE-INGEST-009" in review
+    assert "edge-ingest-009" in review  # DNS prefix made from the name
     assert "ZEN Master" in review and "Clear only" in review and "ops" in review
     assert not [c for c in zen.calls if c[0] == "POST"]
 
@@ -142,8 +142,8 @@ def test_create_reviews_then_posts(admin_client, account, zen):
     post = next(c for c in zen.calls if c[0] == "POST")
     assert post[1] == "/clusters/manual"
     assert post[2] == {
-        "name": "MXC-INGEST-009",
-        "dns_prefix": "mxc-ingest-009",
+        "name": "EDGE-INGEST-009",
+        "dns_prefix": "edge-ingest-009",
         "resource_tag_ids": [3],
         "auth_mode": "zen",
         "dtls": 0,
@@ -152,7 +152,7 @@ def test_create_reviews_then_posts(admin_client, account, zen):
     event = db.session.query(AuditEvent).order_by(AuditEvent.id.desc()).first()
     assert event.action == "create manual cluster" and not event.dry_run
     assert "Manual #" in event.object_label
-    assert any(c["name"] == "MXC-INGEST-009" for c in zen.lookups["/clusters"])
+    assert any(c["name"] == "EDGE-INGEST-009" for c in zen.lookups["/clusters"])
 
 
 def test_create_masks_the_global_password(admin_client, account, zen):

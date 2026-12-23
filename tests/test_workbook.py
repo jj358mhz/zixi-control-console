@@ -360,8 +360,8 @@ def test_export_writes_udp_sources_and_unattached_sources():
             ),
             src(2, "ird-2", type="rtp", protocol="rtp", srt_mode=None, use_fec=1),
         ],
-        {"delivery": [chan(10, "slce-1", 1)]},
-        {"srt": [tgt(100, "slce-1", 10)]},
+        {"delivery": [chan(10, "out-1", 1)]},
+        {"srt": [tgt(100, "out-1", 10)]},
         {
             "clusters": CLUSTERS,
             "broadcasters": BROADCASTERS,
@@ -369,12 +369,12 @@ def test_export_writes_udp_sources_and_unattached_sources():
         },
     )
     by = {p["path"]: p for p in res.sheets["Paths"]}
-    assert by["slce-1"]["source"] == "ird-1" and by["slce-1"]["source_port"] == 5000
-    assert by["slce-1"]["source_multicast"] == "239.1.1.17"
-    assert by["slce-1"]["source_nic"] == "10.0.0.5"
-    assert by["slce-1"]["source_pid_mapping"] == "Program 1"
+    assert by["out-1"]["source"] == "ird-1" and by["out-1"]["source_port"] == 5000
+    assert by["out-1"]["source_multicast"] == "239.1.1.17"
+    assert by["out-1"]["source_nic"] == "10.0.0.5"
+    assert by["out-1"]["source_pid_mapping"] == "Program 1"
     assert by["ird-2"]["target"] is None and by["ird-2"]["source_fec"] == "Yes"
-    modes = {by["slce-1"]["source_mode"], by["ird-2"]["source_mode"]}
+    modes = {by["out-1"]["source_mode"], by["ird-2"]["source_mode"]}
     (d,) = res.sheets["Defaults"]
     # Blank on a path means "the cluster's default", so the two modes split that way.
     assert modes | {d["source_mode"]} == {None, wbk.SOURCE_UDP, wbk.SOURCE_RTP}

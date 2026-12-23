@@ -429,7 +429,7 @@ SHEETS: dict[str, list[Column]] = {
             "dns_prefix",
             "DNS prefix",
             "New clusters: unique name ZEN uses for the cluster's address. Blank: from the "
-            "cluster name, e.g. mxc-ingest-001.",
+            "cluster name, e.g. edge-ingest-001.",
             width=18,
         ),
         Column(
