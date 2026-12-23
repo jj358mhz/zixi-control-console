@@ -125,7 +125,7 @@ def test_targets_sheet_mistakes():
 
 
 def test_a_target_waits_for_a_channel_on_a_cluster_this_workbook_creates():
-    new = {"name": "new-1", "type": "Manual", "tags": "wma", "dtls": "Dual mode"}
+    new = {"name": "new-1", "type": "Manual", "tags": "team-a", "dtls": "Dual mode"}
     d_new = dict(DEFAULTS, cluster="new-1")
     data = wbk.build(
         {
@@ -173,7 +173,7 @@ def upload(client, account, paths, targets):
     data = wbk.build({"Paths": paths, "Targets": targets, "Defaults": [APPLY_DEFAULTS]})
     resp = client.post(
         "/admin/workbook/plan",
-        data={"account_id": account.id, "workbook": (io.BytesIO(data), "wma.xlsx")},
+        data={"account_id": account.id, "workbook": (io.BytesIO(data), "team-a.xlsx")},
         content_type="multipart/form-data",
     )
     assert resp.status_code == 200
@@ -234,7 +234,7 @@ def test_export_writes_targets_and_plans_back_unchanged():
     lookups = {
         "clusters": [{"id": 4328, "name": "east"}],
         "broadcasters": [{"id": 20885, "name": "bx-5", "broadcaster_cluster_id": 4328}],
-        "tags": [{"id": 1, "name": "wma"}],
+        "tags": [{"id": 1, "name": "team-a"}],
     }
     out_ = wbk.export_rows(srcs, {"delivery": chans}, {"srt": tgts}, lookups)
     (row,) = out_.sheets["Paths"]

@@ -68,7 +68,7 @@ def plan_page(client, account, rows=ROWS):
     data = wbk.build({"Paths": rows, "Defaults": [DEFAULTS]})
     resp = client.post(
         "/admin/workbook/plan",
-        data={"account_id": account.id, "workbook": (io.BytesIO(data), "wma.xlsx")},
+        data={"account_id": account.id, "workbook": (io.BytesIO(data), "team-a.xlsx")},
         content_type="multipart/form-data",
     )
     assert resp.status_code == 200
@@ -127,7 +127,7 @@ def test_apply_is_audited_without_secrets(admin_client, account, zen):
     assert len(events) == 5 and all(e.status_code == 200 for e in events)
     assert not any("slicer-pass-secret" in (e.response_snippet or "") for e in events)
     page = admin_client.get("/admin/workbook").get_data(as_text=True)
-    assert "Apply #" in page and "wma.xlsx" in page
+    assert "Apply #" in page and "team-a.xlsx" in page
 
 
 def test_rerun_finds_everything_unchanged(admin_client, account, zen):
@@ -181,7 +181,7 @@ def test_zen_changed_since_the_plan_stops_apply(admin_client, account, zen):
 def test_download_fills_zen_ids(admin_client, account, zen):
     run = apply(admin_client, plan_page(admin_client, account))
     resp = admin_client.get(f"/admin/workbook/runs/{run.id}/workbook.xlsx")
-    assert resp.status_code == 200 and "wma-with-ids.xlsx" in resp.headers["Content-Disposition"]
+    assert resp.status_code == 200 and "team-a-with-ids.xlsx" in resp.headers["Content-Disposition"]
     ws = load_workbook(io.BytesIO(resp.data))["Paths"]
     cols = {c.value: c.column for c in ws[1]}
     ids = {i.name: i.zen_id for i in run.items}

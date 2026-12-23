@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.66] - 2026-12-22
+
+### 🧹 Changed
+- Tests use a neutral made-up tag and file name (`team-a`) throughout, as the
+  repo's naming rule asks. No change to the app.
+
 ## [0.0.65] - 2026-12-22
 
 ### 🐛 Fixed
