@@ -119,7 +119,7 @@ def src(id, name, **kw):
         "target_broadcaster_id": 20885,
         "broadcaster_cluster_id": 4328,
         "password": "s3cret-source",
-        "resourceTags": [{"id": 1, "name": "wma"}],
+        "resourceTags": [{"id": 1, "name": "team-a"}],
     }
     return {**row, **kw}
 
@@ -187,7 +187,7 @@ def test_export_paths_defaults_and_overrides():
         },
     )
     (d,) = res.sheets["Defaults"]
-    assert d["cluster"] == "east" and d["tags"] == "wma"
+    assert d["cluster"] == "east" and d["tags"] == "team-a"
     assert d["source_mode"] == wbk.SOURCE_LISTENER and d["target_mode"] == wbk.TARGET_LISTENER
     assert d["source_broadcaster"] == "bx-5" and d["source_max_bitrate"] == 25
     assert d["source_latency"] == 1000 and d["target_encryption"] == "aes256"

@@ -17,7 +17,7 @@ L_TGT, C_TGT = wbk.TARGET_LISTENER, wbk.TARGET_CALLER
 
 DEFAULTS = {
     "cluster": "east",
-    "tags": "wma",
+    "tags": "team-a",
     "source_mode": L_SRC,
     "source_broadcaster": "bx-5",
     "source_latency": 1000,
@@ -57,7 +57,7 @@ def zen_state(sources=(), channels=(), targets=(), **kw) -> imp.ZenState:
             {"id": 20885, "name": "bx-5", "broadcaster_cluster_id": 4328},
             {"id": 30000, "name": "bx-west", "broadcaster_cluster_id": 99},
         ],
-        tags=[{"id": 1, "name": "wma"}, {"id": 2, "name": "other"}],
+        tags=[{"id": 1, "name": "team-a"}, {"id": 2, "name": "other"}],
         profiles=[{"id": 7, "name": "Standard"}],
         pid_profiles=[{"id": 3, "name": "Keep video+audio"}, {"id": 4, "name": "Drop teletext"}],
     )
@@ -78,7 +78,7 @@ def zen_source(id, name, **kw):
         "max_bitrate": 25_000_000,
         "target_broadcaster_id": 20885,
         "broadcaster_cluster_id": 4328,
-        "resourceTags": [{"id": 1, "name": "wma"}],
+        "resourceTags": [{"id": 1, "name": "team-a"}],
         "password": "src-pass-secret",
     }
     return {**row, **kw}
@@ -91,7 +91,7 @@ def zen_channel(id, name, source_id, **kw):
         "broadcaster_cluster_id": 4328,
         "target_broadcaster_id": 0,
         "sources": [{"source_id": source_id, "primary": 1}],
-        "resourceTags": [{"id": 1, "name": "wma"}],
+        "resourceTags": [{"id": 1, "name": "team-a"}],
         **kw,
     }
 
@@ -106,7 +106,7 @@ def zen_target(id, name, channel_id, **kw):
         "encryption": "aes256",
         "password": "tgt-pass-secret",
         "passthrough_channel_id": channel_id,
-        "resourceTags": [{"id": 1, "name": "wma"}],
+        "resourceTags": [{"id": 1, "name": "team-a"}],
         "reassignment_protection": 0,
     }
     return {**row, **kw}
@@ -256,7 +256,7 @@ def test_path_cells_override_defaults():
 
 
 def test_defaults_problems():
-    bad = {**DEFAULTS, "cluster": "nowhere", "tags": "wma, ghost", "alerting_profile": "Nope"}
+    bad = {**DEFAULTS, "cluster": "nowhere", "tags": "team-a, ghost", "alerting_profile": "Nope"}
     p = plan(book([path(1, cluster="nowhere")], [bad]))
     text = " ".join(p.problems)
     assert "cluster “nowhere” isn't in ZEN" in text and "Access tag “ghost”" in text
@@ -365,7 +365,7 @@ def test_differences_become_updates_without_showing_secrets():
     src, ch, tg = p.steps
     assert ("Latency (ms)", "4000", "1000") in [(c.field, c.old, c.new) for c in src.changes]
     assert ("Passphrase", "•••", "new value") in [(c.field, c.old, c.new) for c in src.changes]
-    assert ("Access tags", "other", "wma") in [(c.field, c.old, c.new) for c in ch.changes]
+    assert ("Access tags", "other", "team-a") in [(c.field, c.old, c.new) for c in ch.changes]
     fields = {c.field: c for c in tg.changes}
     assert fields["Port"].new == "45001" and fields["Channel"].old == "#55"
     shown = repr([s.changes for s in p.steps])
@@ -438,7 +438,7 @@ def upload(client, account, data, name="plan.xlsx"):
 def test_plan_page_writes_nothing_and_is_audited(admin_client, account, zen):
     zen.lookups["/clusters"] = [{"id": 4328, "name": "east"}]
     zen.lookups["/broadcasters"] = [{"id": 20885, "name": "bx-5", "broadcaster_cluster_id": 4328}]
-    zen.lookups["/tags"] = [{"id": 1, "name": "wma"}]
+    zen.lookups["/tags"] = [{"id": 1, "name": "team-a"}]
     zen.calls.clear()
     resp = upload(admin_client, account, book([path(1), path(2, source_port=40001)]))
     html = resp.get_data(as_text=True)
@@ -477,7 +477,7 @@ def test_plan_is_admin_only(client, account, make_user):
 
 
 def test_path_tags_replace_the_clusters():
-    p = plan(book([path(1, tags="other"), path(2), path(3, tags="wma, other")]))
+    p = plan(book([path(1, tags="other"), path(2), path(3, tags="team-a, other")]))
     by = {x.path: x for x in p.paths}
     assert [s.body["resource_tag_ids"] for s in by["p1"].steps] == [[2], [2], [2]]
     assert by["p2"].steps[0].body["resource_tag_ids"] == [1]
@@ -485,7 +485,7 @@ def test_path_tags_replace_the_clusters():
 
 
 def test_unknown_path_tag_is_an_error_on_its_row():
-    (only,) = plan(book([path(1, tags="wma, ghost")])).paths
+    (only,) = plan(book([path(1, tags="team-a, ghost")])).paths
     assert (
         only.action == imp.ERROR
         and "Access tag “ghost” isn't in ZEN or on the Tags sheet" in only.errors
@@ -503,7 +503,7 @@ def test_path_tags_show_as_an_update():
     (p,) = plan(book([path(1, tags="other")]), state).paths
     assert actions(p) == ["update"] * 3
     assert all(
-        ("Access tags", "wma", "other") in [(c.field, c.old, c.new) for c in s.changes]
+        ("Access tags", "team-a", "other") in [(c.field, c.old, c.new) for c in s.changes]
         for s in p.steps
     )
 
