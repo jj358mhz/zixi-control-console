@@ -261,13 +261,20 @@ Runs on the Utility Pi from a clone at `~/git/zixi-control-console`, on the
 shared `auth-net` network with Caddy (no host port). Secrets live in that
 clone's `.env`, which is gitignored.
 
-**`.github/workflows/deploy.yml`** SSHes into the Pi on every push to `main`,
-on every `v*` tag, and on demand (`gh workflow run deploy.yml`). It
-fast-forwards the clone, builds with `APP_VERSION=$(git describe --tags)`, and
-restarts the container. It needs three repo secrets: `DEPLOY_HOST`,
-`DEPLOY_USER` and `DEPLOY_SSH_KEY`. The matching public key is
-`deploy_ssh_keys/keys/github-actions_zixi-control-console.pub` in
-ansible-homelab.
+**`.github/workflows/deploy.yml`** deploys on every push to `main`, on every
+`v*` tag, and on demand (`gh workflow run deploy.yml`). The runner joins the
+tailnet as an ephemeral `tag:ci` node (Tailscale), then SSHes into the Pi at its
+tailnet address on port 22; nothing on the home network accepts inbound
+connections (homelab-network#21). It fast-forwards the clone, builds with
+`APP_VERSION=$(git describe --tags)`, and restarts the container.
+
+Repo secrets:
+- `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`: the Tailscale OAuth client
+  (Auth Keys write, `tag:ci`), from 1Password "Tailscale OAuth - GitHub deploys".
+- `DEPLOY_HOST`: the Pi's tailnet address. `DEPLOY_USER`, `DEPLOY_SSH_KEY`: the
+  deploy key, whose public half is
+  `deploy_ssh_keys/ci_keys/github-actions_zixi-control-console.pub` in
+  ansible-homelab (installed on the Pi only, and limited to tailnet sources).
 
 ### First-time setup on the Pi
 
