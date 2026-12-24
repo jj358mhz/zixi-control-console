@@ -4,7 +4,8 @@
 # Triggered on every push to main, on pushing a version tag (so `git describe`
 # resolves to a clean vN.N.N once the release tag lands after the merge), or
 # manually via workflow_dispatch (e.g. `gh workflow run deploy.yml`).
-# SSHes into the Utility Pi, pulls the latest commit, rebuilds and restarts
+# Joins the tailnet (Tailscale, tag:ci), SSHes into the Utility Pi at its
+# tailnet address, pulls the latest commit, rebuilds and restarts
 # the zixi-control-console Docker container.
 
 name: Deploy to Utility Pi
@@ -32,13 +33,25 @@ jobs:
     timeout-minutes: 10
 
     steps:
+      # Join the tailnet as an ephemeral tag:ci node, so the SSH step reaches
+      # the Pi at its tailnet address. No inbound port on the home network;
+      # the tailnet policy allows tag:ci -> tag:utility tcp:22 only
+      # (homelab-network#21).
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          ping: ${{ secrets.DEPLOY_HOST }}
+
       - name: Deploy via SSH
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.DEPLOY_HOST }}
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
-          port: 2222
+          port: 22
           # Well under the job's timeout-minutes, so a hung remote command fails
           # as a clear ssh-action timeout instead of a silent job cancel.
           command_timeout: 5m
