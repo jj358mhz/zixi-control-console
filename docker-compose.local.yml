@@ -16,6 +16,11 @@
 
 services:
   zixi-control-console:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
     image: zixi-control-console:local
     pull_policy: build
     ports:

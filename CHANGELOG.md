@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🐛 Fixed
+- Portainer no longer builds the image on the Pi. The production compose file
+  had kept `build:` for the local overlay, so Portainer compiled from source
+  before pulling the published image. `build:` now lives only in the local
+  and dev overlays.
+- A release tag now redeploys. The deploy waits for this build's version, not
+  just its commit, and the Portainer stack forces redeployment. The v0.0.68
+  tag deploy had reported success while the container kept the main build.
+
 ## [0.0.68] - 2026-12-25
 
 ### 🧹 Changed
