@@ -12,8 +12,11 @@
 # 2. deploy: joins the tailnet (Tailscale, tag:ci), SSHes into the Utility Pi
 #            and calls the Portainer stack's webhook on localhost. Portainer
 #            pulls the repo and the new image and recreates the container, so
-#            Portainer stays the only thing that deploys this stack. The step
-#            then waits until the running container reports this commit.
+#            Portainer stays the only thing that deploys this stack. The stack
+#            has "force redeployment" on, so a tag push (same commit) still
+#            redeploys. The step then waits until the running container reports
+#            this build's version, not just the commit: a tag build has the same
+#            commit as the main build before it.
 
 name: Deploy to Utility Pi
 
@@ -128,13 +131,14 @@ jobs:
             echo "Webhook accepted; waiting for the container to run ${SHA}"
             for i in $(seq 1 36); do
               rev=$(docker inspect zixi-control-console --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' 2>/dev/null || true)
+              ver=$(docker inspect zixi-control-console --format '{{ range .Config.Env }}{{ println . }}{{ end }}' 2>/dev/null | sed -n 's/^APP_VERSION=//p')
               health=$(docker inspect zixi-control-console --format '{{ .State.Health.Status }}' 2>/dev/null || true)
-              if [ "$rev" = "$SHA" ] && [ "$health" = "healthy" ]; then
+              if [ "$rev" = "$SHA" ] && [ "$ver" = "$VERSION" ] && [ "$health" = "healthy" ]; then
                 docker image prune -a -f --filter "label=app=zixi-control-console" --filter "until=24h"
                 echo "Deploy complete: ${SHA:0:7} as ${VERSION}"
                 exit 0
               fi
               sleep 5
             done
-            echo "Container is at revision '${rev}' (${health}), expected ${SHA}" >&2
+            echo "Container is at revision '${rev}', version '${ver}' (${health}); expected ${SHA} as ${VERSION}" >&2
             exit 1

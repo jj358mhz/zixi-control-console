@@ -7,19 +7,15 @@
 #
 # Portainer owns this stack: it runs the image GitHub Actions publishes to
 # GHCR (.github/workflows/deploy.yml) and re-pulls it on every redeploy. The
-# version is baked into the image at build time. `build:` stays for the
-# local and dev overrides, which build from source.
+# version is baked into the image at build time. There is deliberately no
+# `build:` here: with one, Portainer builds from source on the Pi before
+# pulling. The local and dev overlays add `build:` themselves.
 #
 # To run your own instance without Caddy, use docker-compose.local.yml.
 # -----------------------------------------------------------------------------
 
 services:
   zixi-control-console:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        APP_VERSION: ${APP_VERSION:-dev}
     image: ghcr.io/jj358mhz/zixi-control-console:latest
     container_name: zixi-control-console
     pull_policy: always

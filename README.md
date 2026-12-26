@@ -275,10 +275,12 @@ tag, and on demand (`gh workflow run deploy.yml`):
    (homelab-network#21). On the Pi it calls the stack's Portainer webhook on
    `localhost:9443`. Portainer pulls the repo and the image (`pull_policy:
    always`) and recreates the container. The step waits until the container
-   reports the commit and is healthy, then prunes old images.
+   reports this build's commit and version and is healthy, then prunes old
+   images.
 
 Portainer stack settings: Git repository `main`, `docker-compose.yml`, the
-webhook on, **re-pull image** on, and polling off (a poll could redeploy
+webhook on, **re-pull image** and **force redeployment** on (a tag push has
+the same commit as the merge before it), and polling off (a poll could redeploy
 before the new image is pushed). Don't use `docker compose up --build` on the
 Pi: a stack started outside Portainer, or built from a stale copy, is what
 this setup replaces.
@@ -297,7 +299,8 @@ Repo secrets:
 
 In Portainer, add a stack from the Git repository
 (`https://github.com/jj358mhz/zixi-control-console`, `main`,
-`docker-compose.yml`), with the webhook and re-pull image on. As its
+`docker-compose.yml`), with the webhook, re-pull image and force
+redeployment on. As its
 environment variables, set `SECRET_KEY`, `FERNET_KEY`, `BOOTSTRAP_ADMIN_EMAIL` and
 `BOOTSTRAP_ADMIN_PASSWORD`, plus `AUTHENTIK_GATE_SECRET` (the same value as
 Caddy's). **Back up `FERNET_KEY`**: without it, every stored ZEN API key has to
