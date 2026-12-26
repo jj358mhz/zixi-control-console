@@ -257,16 +257,31 @@ instance needs both `-f` flags.
 
 ## 🚢 Production deployment
 
-Runs on the Utility Pi from a clone at `~/git/zixi-control-console`, on the
-shared `auth-net` network with Caddy (no host port). Secrets live in that
-clone's `.env`, which is gitignored.
+Runs on the Utility Pi as the Git-backed Portainer stack
+`zixi-control-console`, on the shared `auth-net` network with Caddy (no host
+port). Portainer is the only thing that deploys it. The secrets are the
+stack's environment variables in Portainer.
 
-**`.github/workflows/deploy.yml`** deploys on every push to `main`, on every
-`v*` tag, and on demand (`gh workflow run deploy.yml`). The runner joins the
-tailnet as an ephemeral `tag:ci` node (Tailscale), then SSHes into the Pi at its
-tailnet address on port 22; nothing on the home network accepts inbound
-connections (homelab-network#21). It fast-forwards the clone, builds with
-`APP_VERSION=$(git describe --tags)`, and restarts the container.
+**`.github/workflows/deploy.yml`** runs on every push to `main`, on every `v*`
+tag, and on demand (`gh workflow run deploy.yml`):
+
+1. **Build:** on GitHub's arm64 runner, with `APP_VERSION=$(git describe
+   --tags)` baked into the image, pushed to
+   `ghcr.io/jj358mhz/zixi-control-console` as `:latest`, `:sha-<short>`, and
+   `:<version>` on tags.
+2. **Deploy:** the runner joins the tailnet as an ephemeral `tag:ci` node
+   (Tailscale) and SSHes into the Pi on port 22; nothing on the home network
+   accepts inbound connections, and the tailnet policy allows only port 22
+   (homelab-network#21). On the Pi it calls the stack's Portainer webhook on
+   `localhost:9443`. Portainer pulls the repo and the image (`pull_policy:
+   always`) and recreates the container. The step waits until the container
+   reports the commit and is healthy, then prunes old images.
+
+Portainer stack settings: Git repository `main`, `docker-compose.yml`, the
+webhook on, **re-pull image** on, and polling off (a poll could redeploy
+before the new image is pushed). Don't use `docker compose up --build` on the
+Pi: a stack started outside Portainer, or built from a stale copy, is what
+this setup replaces.
 
 Repo secrets:
 - `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`: the Tailscale OAuth client
@@ -275,19 +290,15 @@ Repo secrets:
   deploy key, whose public half is
   `deploy_ssh_keys/ci_keys/github-actions_zixi-control-console.pub` in
   ansible-homelab (installed on the Pi only, and limited to tailnet sources).
+- `PORTAINER_WEBHOOK_ID`: the ID at the end of the stack's webhook URL
+  (Portainer → Stacks → zixi-control-console → Webhook).
 
 ### First-time setup on the Pi
 
-```bash
-mkdir -p ~/git && cd ~/git
-git clone git@github.com:jj358mhz/zixi-control-console.git
-cd zixi-control-console
-cp .env.example .env    # then fill in the values below
-docker compose up -d --build
-docker logs zixi-control-console --tail 20
-```
-
-In `.env`, set `SECRET_KEY`, `FERNET_KEY`, `BOOTSTRAP_ADMIN_EMAIL` and
+In Portainer, add a stack from the Git repository
+(`https://github.com/jj358mhz/zixi-control-console`, `main`,
+`docker-compose.yml`), with the webhook and re-pull image on. As its
+environment variables, set `SECRET_KEY`, `FERNET_KEY`, `BOOTSTRAP_ADMIN_EMAIL` and
 `BOOTSTRAP_ADMIN_PASSWORD`, plus `AUTHENTIK_GATE_SECRET` (the same value as
 Caddy's). **Back up `FERNET_KEY`**: without it, every stored ZEN API key has to
 be entered again.
@@ -312,8 +323,8 @@ Same flow as csl-slicer-console:
    `pyproject.toml` (and `uv lock`), and move `[Unreleased]` in `CHANGELOG.md`
    to the new version.
 2. Merge to `main`. CI has passed, and the deploy runs.
-3. Tag the merge and publish the release. The tag push deploys again, so the
-   running version reads as a clean `vX.Y.Z`:
+3. Tag the merge and publish the release. The tag push builds and deploys
+   again, so the running version reads as a clean `vX.Y.Z`:
 
 ```bash
 git checkout main && git pull

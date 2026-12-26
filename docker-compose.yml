@@ -5,6 +5,11 @@
 # shared `auth-net` network only, and Caddy reaches it by service name. No
 # `ports:` publish, so nothing is exposed if Caddy is misconfigured.
 #
+# Portainer owns this stack: it runs the image GitHub Actions publishes to
+# GHCR (.github/workflows/deploy.yml) and re-pulls it on every redeploy. The
+# version is baked into the image at build time. `build:` stays for the
+# local and dev overrides, which build from source.
+#
 # To run your own instance without Caddy, use docker-compose.local.yml.
 # -----------------------------------------------------------------------------
 
@@ -15,9 +20,9 @@ services:
       dockerfile: Dockerfile
       args:
         APP_VERSION: ${APP_VERSION:-dev}
-    image: zixi-control-console:latest
+    image: ghcr.io/jj358mhz/zixi-control-console:latest
     container_name: zixi-control-console
-    pull_policy: never
+    pull_policy: always
     environment:
       - TZ=America/Los_Angeles
       - SECRET_KEY=${SECRET_KEY}
@@ -31,7 +36,6 @@ services:
       - AUTHENTIK_GATE_SECRET=${AUTHENTIK_GATE_SECRET:-}
       - LOG_LEVEL=${LOG_LEVEL:-info}
       - GUNICORN_WORKERS=${GUNICORN_WORKERS:-3}
-      - APP_VERSION=${APP_VERSION:-dev}
     restart: unless-stopped
     expose:
       - "5000"

@@ -46,7 +46,12 @@ release. Otherwise stop at an open PR.
    `gh release create vX.Y.Z --latest` with the CHANGELOG section plus a
    `**Full Changelog**: …/compare/vPREV...vX.Y.Z` link.
 4. Two "Deploy to Utility Pi" runs follow, one for main and one for the tag.
+   Each builds the image to GHCR, then has Portainer redeploy the stack.
    Confirm their logs end `Deploy complete: <sha> as vX.Y.Z`.
+
+Deploys go through Portainer only (the Git-backed `zixi-control-console`
+stack, re-pulling `ghcr.io/jj358mhz/zixi-control-console:latest`). Never run
+`docker compose up --build` on the Pi.
 
 A docs-only PR can skip the version bump and ride along in the next release's notes, unless the owner asks for its own m/r/t, which then gets a version.
 

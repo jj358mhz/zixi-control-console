@@ -17,6 +17,7 @@
 services:
   zixi-control-console:
     image: zixi-control-console:local
+    pull_policy: build
     ports:
       - "${WEB_PORT:-5052}:5000"
 

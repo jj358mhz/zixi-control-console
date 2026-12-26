@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.68] - 2026-12-25
+
+### 🧹 Changed
+- Portainer now deploys the console. GitHub Actions builds the arm64 image
+  (version baked in) and pushes it to `ghcr.io/jj358mhz/zixi-control-console`,
+  then calls the Portainer stack's webhook from the Pi. The stack runs the
+  published image (`pull_policy: always`) instead of building from a clone.
+  Before, the workflow ran `docker compose up --build` from `~/git` on the Pi,
+  so Portainer's own copy of the stack fell 70 commits behind. The local and
+  dev overlays still build from source.
+
 ## [0.0.67] - 2026-12-22
 
 ### 🧹 Changed

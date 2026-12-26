@@ -4,6 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile
     image: zixi-control-console:dev
+    pull_policy: build
     ports:
       - "${WEB_PORT:-5052}:5000"
     environment:
