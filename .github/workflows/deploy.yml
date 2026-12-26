@@ -1,12 +1,19 @@
 # =============================================================================
-# Deploy to Utility Pi
+# Build, publish and deploy to Utility Pi
 # =============================================================================
-# Triggered on every push to main, on pushing a version tag (so `git describe`
-# resolves to a clean vN.N.N once the release tag lands after the merge), or
-# manually via workflow_dispatch (e.g. `gh workflow run deploy.yml`).
-# Joins the tailnet (Tailscale, tag:ci), SSHes into the Utility Pi at its
-# tailnet address, pulls the latest commit, rebuilds and restarts
-# the zixi-control-console Docker container.
+# Triggered on every push to main, on pushing a version tag (so the image's
+# version reads as a clean vN.N.N once the release tag lands after the merge),
+# or manually via workflow_dispatch (e.g. `gh workflow run deploy.yml`).
+#
+# 1. build:  builds the arm64 image on GitHub's arm64 runner, with
+#            APP_VERSION=$(git describe --tags) baked in, and pushes it to
+#            ghcr.io/jj358mhz/zixi-control-console (:latest, :sha-<short>,
+#            and :<version> on tags).
+# 2. deploy: joins the tailnet (Tailscale, tag:ci), SSHes into the Utility Pi
+#            and calls the Portainer stack's webhook on localhost. Portainer
+#            pulls the repo and the new image and recreates the container, so
+#            Portainer stays the only thing that deploys this stack. The step
+#            then waits until the running container reports this commit.
 
 name: Deploy to Utility Pi
 
@@ -19,16 +26,72 @@ on:
   workflow_dispatch:
 
 # One deploy at a time. A release pushes main (merge) and then a tag within
-# seconds; without this both runs `docker compose up` on the Pi at once and
-# the second fails with a container-name conflict. Queue instead of cancel so
-# the tag deploy still runs afterwards and picks up the clean `git describe`.
+# seconds; queue instead of cancel so the tag build runs afterwards and
+# :latest ends up with the clean version.
 concurrency:
   group: deploy-utility-pi
   cancel-in-progress: false
 
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
 jobs:
+  build:
+    name: Build and push image
+    # Native arm64 (free for public repos): no QEMU emulation.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+
+    steps:
+      - name: Checkout (with tags, for git describe)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Version
+        id: version
+        run: echo "version=$(git describe --tags --always)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image tags and labels
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
+            type=semver,pattern={{version}}
+            type=sha,prefix=sha-,format=short
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          build-args: APP_VERSION=${{ steps.version.outputs.version }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
   deploy:
-    name: SSH deploy
+    name: Redeploy via Portainer
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -36,7 +99,7 @@ jobs:
       # Join the tailnet as an ephemeral tag:ci node, so the SSH step reaches
       # the Pi at its tailnet address. No inbound port on the home network;
       # the tailnet policy allows tag:ci -> tag:utility tcp:22 only
-      # (homelab-network#21).
+      # (homelab-network#21), which is why the webhook is called from the Pi.
       - name: Connect to Tailscale
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
@@ -45,39 +108,33 @@ jobs:
           tags: tag:ci
           ping: ${{ secrets.DEPLOY_HOST }}
 
-      - name: Deploy via SSH
+      - name: Trigger the Portainer webhook and wait for the new container
         uses: appleboy/ssh-action@v1.0.3
+        env:
+          WEBHOOK_ID: ${{ secrets.PORTAINER_WEBHOOK_ID }}
+          SHA: ${{ github.sha }}
+          VERSION: ${{ needs.build.outputs.version }}
         with:
           host: ${{ secrets.DEPLOY_HOST }}
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           port: 22
-          # Well under the job's timeout-minutes, so a hung remote command fails
-          # as a clear ssh-action timeout instead of a silent job cancel.
-          command_timeout: 5m
+          envs: WEBHOOK_ID,SHA,VERSION
+          command_timeout: 8m
           script: |
             set -e
-            cd ~/git/zixi-control-console
-            # The Pi -> GitHub SSH connection occasionally stalls, and neither
-            # git nor ssh time out by default, so a fetch could hang until the
-            # job was cancelled (csl-slicer-console#37). Bound each attempt and retry.
-            export GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3"
-            for attempt in 1 2 3; do
-              if timeout 60 git fetch --tags --force; then
-                break
+            # Portainer serves a self-signed certificate on 9443, hence -k.
+            curl -fsS -k -m 300 -X POST "https://localhost:9443/api/stacks/webhooks/${WEBHOOK_ID}"
+            echo "Webhook accepted; waiting for the container to run ${SHA}"
+            for i in $(seq 1 36); do
+              rev=$(docker inspect zixi-control-console --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' 2>/dev/null || true)
+              health=$(docker inspect zixi-control-console --format '{{ .State.Health.Status }}' 2>/dev/null || true)
+              if [ "$rev" = "$SHA" ] && [ "$health" = "healthy" ]; then
+                docker image prune -a -f --filter "label=app=zixi-control-console" --filter "until=24h"
+                echo "Deploy complete: ${SHA:0:7} as ${VERSION}"
+                exit 0
               fi
-              if [ "$attempt" = 3 ]; then
-                echo "git fetch failed after 3 attempts" >&2
-                exit 1
-              fi
-              echo "git fetch attempt $attempt failed or timed out; retrying in 5s"
               sleep 5
             done
-            # Fast-forward from the refs just fetched rather than `git pull`,
-            # which would make a second (unbounded) round-trip to GitHub.
-            git merge --ff-only origin/main
-            export APP_VERSION="$(git describe --tags --always --dirty)"
-            echo "Building version: $APP_VERSION"
-            APP_VERSION="$APP_VERSION" docker compose up -d --build
-            docker image prune -a -f --filter "label=app=zixi-control-console" --filter "until=24h"
-            echo "Deploy complete: $(git rev-parse --short HEAD) as $APP_VERSION"
+            echo "Container is at revision '${rev}' (${health}), expected ${SHA}" >&2
+            exit 1
